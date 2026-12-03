@@ -101,7 +101,7 @@ func TestSMSHandlerConcurrentDeliveries(t *testing.T) {
 	const secret = "secret"
 	result := `{"text":"hi"}`
 	form := url.Values{"event": {"SMS"}, "result": {result}}
-	store, err := inbox.Open(t.TempDir()+"/concurrent.db", 0)
+	store, err := inbox.Open(t.TempDir()+"/private/concurrent.db", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestSMSHandlerConcurrentDeliveries(t *testing.T) {
 }
 
 func TestSMSHandlerCommitsBeforeSuccessAndExposesStorageFailure(t *testing.T) {
-	store, err := inbox.Open(t.TempDir()+"/mail.db", 0)
+	store, err := inbox.Open(t.TempDir()+"/private/mail.db", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

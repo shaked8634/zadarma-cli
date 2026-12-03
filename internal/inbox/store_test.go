@@ -97,7 +97,7 @@ func TestConcurrentAppendAndPrivateFileMode(t *testing.T) {
 }
 
 func TestRetentionPrunesOnRestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "inbox.db")
+	path := filepath.Join(t.TempDir(), "private", "inbox.db")
 	store, err := Open(path, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestRetentionPrunesOnRestart(t *testing.T) {
 }
 
 func TestReadOnlyOpenDoesNotCreateOrChangeDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "read only inbox.db")
+	path := filepath.Join(t.TempDir(), "private", "read only inbox.db")
 	store, err := Open(path, 0)
 	if err != nil {
 		t.Fatal(err)

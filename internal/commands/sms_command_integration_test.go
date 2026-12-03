@@ -479,7 +479,7 @@ func TestListenAndSetWebhookPersistSMSForInboxAfterRestart(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			port := freeLoopbackPort(t)
 			callback := "http://127.0.0.1:" + port + "/"
-			path := t.TempDir() + "/inbox.db"
+			path := t.TempDir() + "/private/inbox.db"
 			provider, server := newSMSProvider(t, "", false)
 			defer server.Close()
 			args := []string{"sms", "listen", "--webhook", callback, "--port", port, "--inbox-db", path, "--retention-days", "0"}
