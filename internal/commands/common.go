@@ -1,12 +1,38 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
+	"net"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/zadarma/zadarma-cli/internal/client"
 )
+
+var encodedPattern = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
+
+func validateString(name, value string) error {
+	if strings.IndexFunc(value, func(r rune) bool { return r < 0x20 }) >= 0 {
+		return fmt.Errorf("%s contains a control character", name)
+	}
+	if encodedPattern.MatchString(value) {
+		return fmt.Errorf("%s must not contain percent-encoded sequences", name)
+	}
+	return nil
+}
+
+func validatePort(value string) error {
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("port must be an integer from 1 to 65535")
+	}
+	return nil
+}
 
 // wantsJSON reports whether the current command invocation requested JSON output
 // via --output=json flag.
@@ -22,27 +48,37 @@ func wantsJSON(cmd *cobra.Command) bool {
 	return false
 }
 
-// failCmd prints an error in the appropriate format and exits with status 1.
-// When JSON output is requested, it prints: {"status":"error","message":"..."}
-// Otherwise, it prints a human-friendly text error to stderr.
-func failCmd(cmd *cobra.Command, err error) error { // return type only to satisfy RunE signature; never returns
+func dryRun(cmd *cobra.Command) bool {
+	if cmd == nil || cmd.Root() == nil {
+		return false
+	}
+	v, _ := cmd.Root().PersistentFlags().GetBool("dry-run")
+	return v
+}
+
+func printPreview(cmd *cobra.Command, payload map[string]any) error {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(b))
+	return err
+}
+
+// failCmd preserves typed source errors and classifies local validation failures as usage.
+func failCmd(_ *cobra.Command, err error) error {
 	if err == nil {
-		os.Exit(1)
+		return nil
 	}
-	if wantsJSON(cmd) {
-		payload := map[string]any{
-			"status":  "error",
-			"message": err.Error(),
-		}
-		b, _ := json.Marshal(payload)
-		// Errors are part of program output contract in JSON mode; print to stdout
-		fmt.Println(string(b))
-	} else {
-		// In text mode keep errors on stderr to play well with pipes
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+	var source *client.SourceError
+	if errors.As(err, &source) {
+		return err
 	}
-	os.Exit(1)
-	return err // unreachable
+	var networkError net.Error
+	if errors.As(err, &networkError) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return client.WrapError(client.ErrorRuntime, err)
+	}
+	return client.WrapError(client.ErrorUsage, err)
 }
 
 // getStringField safely extracts string fields from response maps

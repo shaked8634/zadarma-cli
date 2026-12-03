@@ -517,12 +517,13 @@ zadarma-cli sms set-webhook https://my-tunnel.loca.lt --port 8080
 
 ### Code Reuse Pattern
 
-Both commands use the shared `startSMSListener()` helper function to:
+Both commands use the shared `runSMSListener()` lifecycle to:
 
 - Set up HTTP listener on specified port
 - Handle Zadarma verification requests (zd_echo)
-- Parse and display incoming SMS events
+- Authenticate callbacks and emit accepted SMS events only
 - Support both text and JSON output formats
+- Serve before registration, stop on context cancellation, and join server shutdown
 
 This avoids duplication and ensures consistent behavior across both listen paths.
 

@@ -1,0 +1,30 @@
+[Unit]
+Description=Zadarma CLI inbound SIP voice service
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=zadarma
+Group=zadarma
+EnvironmentFile=/etc/zadarma/sip.env
+ExecStart=/usr/local/bin/zadarma-cli --output json voice serve --registrar sip.example.net:5060 --listen 0.0.0.0:5060 --advertise-ip 203.0.113.10 --media-bind-ip 0.0.0.0 --greeting-wav /etc/zadarma/greeting.wav
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

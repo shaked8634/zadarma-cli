@@ -2,7 +2,6 @@ package client
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 )
 
@@ -27,7 +26,7 @@ func (c *Client) GetStatistics(params url.Values) ([]map[string]interface{}, err
 	}
 
 	if st, _ := raw["status"].(string); st != "success" {
-		return nil, fmt.Errorf("API error: %s", st)
+		return nil, ProviderErrorf("API error: %s", st)
 	}
 
 	// Try "data" field first, then "stats"

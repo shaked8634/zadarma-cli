@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -77,8 +76,6 @@ func NewStatisticsCmd(factory ClientFactory) *cobra.Command {
 				of, _ := cmd.Root().PersistentFlags().GetString("output")
 				jsonOutput = jsonOutput || of == "json"
 			}
-			c := factory()
-
 			params := url.Values{}
 			if start != "" {
 				params.Set("start", start)
@@ -89,11 +86,20 @@ func NewStatisticsCmd(factory ClientFactory) *cobra.Command {
 			if sip != 0 {
 				params.Set("sip", fmt.Sprintf("%d", sip))
 			}
+			previewParams := map[string]string{}
+			for k, values := range params {
+				if len(values) > 0 {
+					previewParams[k] = values[0]
+				}
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/statistics/", "parameters": previewParams, "side_effect": "read-only request; no state change"})
+			}
+			c := factory()
 
 			stats, err := c.GetStatistics(params)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				os.Exit(1)
+				return failCmd(cmd, err)
 			}
 
 			if jsonOutput {

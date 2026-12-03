@@ -25,10 +25,28 @@ func NewPBXCmd(factory ClientFactory) *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
-			c := factory()
-
 			pbxID, _ := cmd.Flags().GetString("pbx-id")
 			numbers, _ := cmd.Flags().GetString("numbers")
+			if err := validateString("PBX ID", pbxID); err != nil {
+				return failCmd(cmd, err)
+			}
+			if strings.ContainsAny(pbxID, "?#") {
+				return failCmd(cmd, fmt.Errorf("PBX ID must not contain ? or #"))
+			}
+			if err := validateString("numbers", numbers); err != nil {
+				return failCmd(cmd, err)
+			}
+			params := map[string]string{}
+			if pbxID != "" {
+				params["pbx_id"] = pbxID
+			}
+			if numbers != "" {
+				params["numbers"] = numbers
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/pbx/internal/", "parameters": params, "side_effect": "read-only request; no state change"})
+			}
+			c := factory()
 
 			pbxInfo, err := c.GetPBXInfo(pbxID, numbers)
 			if err != nil {

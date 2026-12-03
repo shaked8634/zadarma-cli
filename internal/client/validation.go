@@ -13,9 +13,12 @@ import (
 
 // ValidateWebhookURL validates that the input is a valid webhook URL.
 func ValidateWebhookURL(urlStr string) error {
-	_, err := url.ParseRequestURI(urlStr)
+	u, err := url.ParseRequestURI(urlStr)
 	if err != nil {
 		return fmt.Errorf("invalid webhook URL: %w", err)
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return fmt.Errorf("webhook URL must be an absolute HTTP or HTTPS URL without user info")
 	}
 
 	return nil
@@ -83,3 +86,26 @@ func ValidatePhoneNumber(phoneNumber string) error {
 
 	return nil
 }
+
+// ValidateResourceID rejects characters that can alter an API resource path.
+func ValidateResourceID(id string) error {
+	if id == "" {
+		return fmt.Errorf("resource ID cannot be empty")
+	}
+	if strings.ContainsAny(id, "?#/\\") {
+		return fmt.Errorf("resource ID contains a forbidden path or query character")
+	}
+	for _, r := range id {
+		if r < 0x20 {
+			return fmt.Errorf("resource ID contains a control character")
+		}
+	}
+	for i := 0; i+2 < len(id); i++ {
+		if id[i] == '%' && isHex(id[i+1]) && isHex(id[i+2]) {
+			return fmt.Errorf("resource ID contains a percent-encoded sequence")
+		}
+	}
+	return nil
+}
+
+func isHex(b byte) bool { return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' }

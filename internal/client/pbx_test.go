@@ -3,8 +3,46 @@ package client
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
+
+func TestSetWebhookHookChangesOnlySelectedEventAndDeleteWebhook(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/pbx/webhooks/hooks/":
+			if err := r.ParseForm(); err != nil {
+				t.Fatal(err)
+			}
+			want := url.Values{"speech_recognition": {"false"}}
+			if r.PostForm.Encode() != want.Encode() {
+				t.Errorf("hook update changed unrelated events: %v", r.PostForm)
+			}
+			_, _ = w.Write([]byte(`{"status":"success","hooks":{"speech_recognition":"false"}}`))
+		case "DELETE /v1/pbx/webhooks/url/":
+			_, _ = w.Write([]byte(`{"status":"success","url":""}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c := NewClient("key", "secret", false, false)
+	c.baseURL = server.URL + "/v1"
+	if _, err := c.SetWebhookHook("speech_recognition", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DeleteWebhook(); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 {
+		t.Fatalf("requests=%d", requests)
+	}
+	if _, err := c.SetWebhookHook("unknown", true); err == nil {
+		t.Fatal("unknown hook accepted")
+	}
+}
 
 // TestGetPBXInfo tests the GetPBXInfo endpoint.
 func TestGetPBXInfo(t *testing.T) {
@@ -146,8 +184,8 @@ func TestSetWebhook(t *testing.T) {
 // TestGetWebhook tests the GetWebhooks endpoint.
 func TestGetWebhook(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/pbx/webhooks/url/" {
-			t.Errorf("Expected path /v1/pbx/webhooks/url/, got %s", r.URL.Path)
+		if r.URL.Path != "/v1/pbx/webhooks/" {
+			t.Errorf("Expected path /v1/pbx/webhooks/, got %s", r.URL.Path)
 		}
 
 		if r.Method != http.MethodGet {

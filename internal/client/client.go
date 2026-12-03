@@ -2,16 +2,30 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/zadarma/zadarma-cli/internal/auth"
 	"github.com/zadarma/zadarma-cli/internal/log"
 )
+
+func providerHTTPReason(body []byte) string {
+	var payload map[string]interface{}
+	if json.Unmarshal(body, &payload) == nil {
+		for _, key := range []string{"message", "error", "description"} {
+			if value, ok := payload[key].(string); ok && strings.TrimSpace(value) != "" {
+				return boundedReason(value)
+			}
+		}
+	}
+	return boundedReason(string(body))
+}
 
 const (
 	BaseURL    = "https://api.zadarma.com"
@@ -25,7 +39,11 @@ type Client struct {
 	signer  *auth.Signer
 	http    *http.Client
 	debug   bool
+	ctx     context.Context
 }
+
+// WebhookSecret returns the configured signing secret for inbound callback validation.
+func (c *Client) WebhookSecret() string { return c.signer.APISecret }
 
 // NewClient creates a new Zadarma API client.
 // Use sandbox=true for the Zadarma sandbox API.
@@ -39,9 +57,25 @@ func NewClient(apiKey, apiSecret string, debug bool, sandbox bool) *Client {
 	return &Client{
 		baseURL: baseURL + APIVersion,
 		signer:  auth.NewSigner(apiKey, apiSecret),
-		http:    &http.Client{},
+		http:    &http.Client{Timeout: 30 * time.Second},
 		debug:   debug,
+		ctx:     context.Background(),
 	}
+}
+
+// NewClientForEndpoint creates a client pointed at an explicit API endpoint.
+// It supports isolated API-compatible deployments and mock providers.
+func NewClientForEndpoint(apiKey, apiSecret string, debug bool, endpoint string) *Client {
+	c := NewClient(apiKey, apiSecret, debug, false)
+	c.baseURL = strings.TrimRight(endpoint, "/") + APIVersion
+	return c
+}
+
+// WithContext returns a shallow client copy whose requests honor ctx cancellation.
+func (c *Client) WithContext(ctx context.Context) *Client {
+	clone := *c
+	clone.ctx = ctx
+	return &clone
 }
 
 // APIResponse is the base structure for all Zadarma API responses.
@@ -67,7 +101,7 @@ func (c *Client) GetBalance() (balance interface{}, currency string, err error) 
 	}
 
 	if resp.Status != "success" {
-		return nil, "", fmt.Errorf("API error: %s", resp.Status)
+		return nil, "", ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Balance, resp.Currency, nil
@@ -90,7 +124,7 @@ func (c *Client) GetPrice(number string) (map[string]interface{}, error) {
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Data, nil
@@ -106,6 +140,14 @@ func (c *Client) Get(method string, params url.Values, result interface{}) error
 // Post performs a POST request to the API.
 func (c *Client) Post(method string, params url.Values, body io.Reader, result interface{}) error {
 	return c.request("POST", method, params, body, result)
+}
+
+func (c *Client) Put(method string, params url.Values, body io.Reader, result interface{}) error {
+	return c.request("PUT", method, params, body, result)
+}
+
+func (c *Client) Delete(method string, params url.Values, result interface{}) error {
+	return c.request("DELETE", method, params, nil, result)
 }
 
 // PostJSON sends a JSON-encoded body but uses an explicit empty signingParams (per API rules)
@@ -162,21 +204,20 @@ func (c *Client) doRequest(httpMethod, apiMethod string, params url.Values, body
 		}
 	}
 
-	log.Debugf("Request: %s %s", httpMethod, fullURL)
-	log.Debugf("paramsStr=%q", params.Encode())
-	log.Debugf("signingParamsStr=%q", signingParams.Encode())
+	log.Debugf("Request: %s (path and parameters redacted)", httpMethod)
+	log.Debugf("request parameters redacted")
 
 	// Create request
-	req, err := http.NewRequest(httpMethod, fullURL, reqBody)
+	req, err := http.NewRequestWithContext(c.ctx, httpMethod, fullURL, reqBody)
 	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
+		return WrapError(ErrorRuntime, fmt.Errorf("failed to create request: %w", err))
 	}
 
 	// Log the actual body content for debugging (whether derived from params or provided body)
 	if reqBody != nil {
 		// If we created the body from params (body == nil), log params.Encode(); otherwise we log that body was provided
 		if body == nil {
-			log.Debugf("Request body (from params): %s", params.Encode())
+			log.Debugf("Request body: redacted")
 		} else {
 			log.Debugf("Request body provided (reader)")
 		}
@@ -193,44 +234,51 @@ func (c *Client) doRequest(httpMethod, apiMethod string, params url.Values, body
 		req.Header.Set("Content-Type", contentType)
 	}
 
-	log.Debugf("Authorization: %s", authHeader)
+	log.Debugf("Authorization: redacted")
 	if reqBody != nil {
 		// Log request body if present
 		if body != nil {
 			// If body was provided, we already logged params above
-			log.Debugf("Request body: %v", body)
+			log.Debugf("Request body: redacted")
 		}
 	}
 
 	// Execute request
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to execute request: %w", err)
+		return WrapError(ErrorRuntime, fmt.Errorf("failed to execute request: %w", err))
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
-			log.Debugf("Error closing response body: %v", err)
+			log.Debugf("Error closing response body (details redacted)")
 		}
 	}()
 
 	// Read response body
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("failed to read response: %w", err)
+		return WrapError(ErrorRuntime, fmt.Errorf("failed to read response: %w", err))
 	}
 
-	log.Debugf("Response: HTTP %d (%d bytes). Body: %s", resp.StatusCode, len(respBody), string(respBody))
+	log.Debugf("Response: HTTP %d (%d bytes; body redacted)", resp.StatusCode, len(respBody))
 
 	// Check HTTP status
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		log.Debugf("Error response: %s", string(respBody))
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(respBody))
+		reason := providerHTTPReason(respBody)
+		message := fmt.Sprintf("provider returned HTTP %d", resp.StatusCode)
+		if reason != "" {
+			message += ": " + reason
+		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return WrapError(ErrorRateLimit, fmt.Errorf("%s", message))
+		}
+		return WrapError(ErrorProvider, fmt.Errorf("%s", message))
 	}
 
 	// Parse JSON response
 	if result != nil {
 		if err := json.Unmarshal(respBody, result); err != nil {
-			return fmt.Errorf("failed to parse JSON: %w", err)
+			return WrapError(ErrorProvider, fmt.Errorf("provider returned malformed JSON: %w", err))
 		}
 	}
 

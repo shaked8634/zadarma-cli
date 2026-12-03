@@ -1,7 +1,6 @@
 package client
 
 import (
-	"fmt"
 	"net/url"
 
 	"github.com/zadarma/zadarma-cli/internal/log"
@@ -24,7 +23,7 @@ func (c *Client) GetDirectNumbers(numbers ...string) ([]map[string]interface{}, 
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	// If no specific numbers requested, return all
@@ -55,13 +54,33 @@ func (c *Client) GetDirectNumbers(numbers ...string) ([]map[string]interface{}, 
 		}
 		for _, num := range numbers {
 			if !foundNumbers[num] {
-				log.Debugf("Requested number not found: %s", num)
+				log.Debugf("A requested number was not found (value redacted)")
 			}
 		}
-		return result, fmt.Errorf("not all requested numbers found")
+		return result, ProviderErrorf("not all requested numbers found")
 	}
 
 	return result, nil
+}
+
+// SetDirectNumberSIP routes an owned DID to a SIP login or SIP URI.
+// The caller must validate ownership and destination before invoking this write.
+func (c *Client) SetDirectNumberSIP(number, sipID string) (map[string]interface{}, error) {
+	if err := ValidatePhoneNumber(number); err != nil {
+		return nil, err
+	}
+	if err := ValidateResourceID(sipID); err != nil {
+		return nil, err
+	}
+	params := url.Values{"number": {number}, "sip_id": {sipID}}
+	var raw map[string]interface{}
+	if err := c.Put("/direct_numbers/set_sip_id/", params, nil, &raw); err != nil {
+		return nil, err
+	}
+	if raw["status"] != "success" {
+		return nil, ProviderErrorf("API error: %v", raw["message"])
+	}
+	return raw, nil
 }
 
 // GetDirectCountries lists available direct number countries.
@@ -79,7 +98,7 @@ func (c *Client) GetDirectCountries() ([]map[string]interface{}, error) {
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Info, nil
@@ -101,7 +120,7 @@ func (c *Client) GetDirectCountry(country string) ([]map[string]interface{}, err
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Info, nil
@@ -129,7 +148,7 @@ func (c *Client) GetDirectNumber(number string) (map[string]interface{}, error) 
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	// Support both response shapes: 'data' or 'info'
@@ -140,5 +159,5 @@ func (c *Client) GetDirectNumber(number string) (map[string]interface{}, error) 
 		return resp.Info, nil
 	}
 
-	return nil, fmt.Errorf("empty response")
+	return nil, ProviderErrorf("empty response")
 }

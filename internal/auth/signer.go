@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-
-	"github.com/zadarma/zadarma-cli/internal/log"
 )
 
 // Signer handles Zadarma API authentication via HMAC-SHA1 signatures.
@@ -43,8 +41,6 @@ func (s *Signer) Sign(method string, params url.Values) string {
 	// Concatenate: method + paramsStr + md5(paramsStr)
 	signString := method + paramsStr + paramsMD5
 
-	log.Debugf("fullSignString=%q", signString)
-
 	// Step 4: HMAC-SHA1 with secret key
 	hmacResult := s.hmacSHA1(signString)
 
@@ -53,11 +49,6 @@ func (s *Signer) Sign(method string, params url.Values) string {
 	hashHex := hex.EncodeToString(hmacResult)
 	hexBts := []byte(hashHex)
 	hexBase64 := base64.StdEncoding.EncodeToString(hexBts)
-	log.Debugf("signature(hex->base64)=%q", hexBase64)
-
-	// raw-hmac -> base64 (alternative)
-	rawBase64 := base64.StdEncoding.EncodeToString(hmacResult)
-	log.Debugf("signature(raw-hmac->base64)=%q", rawBase64)
 
 	// Return hex->base64 to preserve compatibility with GET requests and existing behavior.
 	return hexBase64

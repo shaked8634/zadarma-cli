@@ -1,8 +1,10 @@
 package client
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -39,6 +41,29 @@ func TestGetDirectNumbers(t *testing.T) {
 
 	if dids[0]["number"] != "123456789012" {
 		t.Errorf("Expected number 123456789012, got %v", dids[0]["number"])
+	}
+}
+
+func TestSetDirectNumberSIPUsesDocumentedContract(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/v1/direct_numbers/set_sip_id/" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		form, err := url.ParseQuery(string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if form.Get("number") != "14155550123" || form.Get("sip_id") != "10001" || len(form) != 2 {
+			t.Fatalf("unexpected form: %v", form)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"status":"success","number":"14155550123","sip_id":"10001"}`)
+	}))
+	defer ts.Close()
+	c := NewClientForEndpoint("test", "test", false, ts.URL)
+	if _, err := c.SetDirectNumberSIP("14155550123", "10001"); err != nil {
+		t.Fatal(err)
 	}
 }
 

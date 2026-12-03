@@ -24,6 +24,9 @@ func NewBalanceCmd(factory ClientFactory) *cobra.Command {
 				of, _ := cmd.Root().PersistentFlags().GetString("output")
 				jsonOutput = of == "json"
 			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/info/balance/", "parameters": map[string]string{}, "side_effect": "read-only request; no state change"})
+			}
 			c := factory()
 
 			balance, currency, err := c.GetBalance()

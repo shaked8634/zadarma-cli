@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+	"github.com/zadarma/zadarma-cli/internal/client"
 	"github.com/zadarma/zadarma-cli/internal/log"
 )
 
@@ -22,6 +23,7 @@ func NewPhoneCmd(factory ClientFactory) *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newPhoneRouteCmd(factory),
 		newPhoneListCmd(factory),
 		newPhoneCountriesParentCmd(factory),
 		newPhoneCountryParentCmd(factory),
@@ -29,6 +31,105 @@ func NewPhoneCmd(factory ClientFactory) *cobra.Command {
 	)
 
 	return cmd
+}
+
+func newPhoneRouteCmd(factory ClientFactory) *cobra.Command {
+	root := &cobra.Command{Use: "route", Short: "Inspect or route an owned direct number", Long: "Route calls from an owned DID to an existing SIP login. Writes are not retried automatically."}
+	show := &cobra.Command{Use: "show <number>", Short: "Show the current live SIP destination", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if err := client.ValidatePhoneNumber(args[0]); err != nil {
+			return failCmd(cmd, err)
+		}
+		if dryRun(cmd) {
+			return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/direct_numbers/number/", "parameters": map[string]string{"number": args[0]}, "side_effect": "read-only live lookup; dry-run reports the requested lookup"})
+		}
+		info, err := factory().GetDirectNumber(args[0])
+		if err != nil {
+			return failCmd(cmd, err)
+		}
+		if wantsJSON(cmd) {
+			b, _ := json.MarshalIndent(map[string]any{"number": info["number"], "sip_id": info["sip"], "sip_name": info["sip_name"], "status": info["status"]}, "", "  ")
+			fmt.Fprintln(cmd.OutOrStdout(), string(b))
+		} else {
+			fmt.Fprintf(cmd.OutOrStdout(), "Number: %v\nSIP destination: %v (%v)\nStatus: %v\n", info["number"], info["sip"], info["sip_name"], info["status"])
+		}
+		return nil
+	}}
+	set := &cobra.Command{Use: "set <number>", Short: "Route an owned DID to an existing SIP login", Long: "Set routing after reviewing the current route. --previous-sip-id is required and acts as a compare-before-write guard; keep it for restoration.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		sipID, _ := cmd.Flags().GetString("sip-id")
+		previous, _ := cmd.Flags().GetString("previous-sip-id")
+		if err := client.ValidatePhoneNumber(args[0]); err != nil {
+			return failCmd(cmd, err)
+		}
+		if err := client.ValidateResourceID(sipID); err != nil {
+			return failCmd(cmd, fmt.Errorf("invalid --sip-id: %w", err))
+		}
+		if err := client.ValidateResourceID(previous); err != nil {
+			return failCmd(cmd, fmt.Errorf("invalid --previous-sip-id: %w", err))
+		}
+		restoreCommand := "zadarma-cli --output json --dry-run phone route set " + shellQuote(args[0]) + " --sip-id " + shellQuote(previous) + " --previous-sip-id " + shellQuote(sipID)
+		restore := map[string]any{"method": "PUT", "path": "/v1/direct_numbers/set_sip_id/", "parameters": map[string]string{"number": args[0], "sip_id": previous}, "compare_previous_sip_id": sipID, "command_preview": restoreCommand}
+		if dryRun(cmd) {
+			return printPreview(cmd, map[string]any{"method": "PUT", "path": "/v1/direct_numbers/set_sip_id/", "parameters": map[string]string{"number": args[0], "sip_id": sipID}, "restore_preview": restore, "side_effect": "would change routing; no network calls"})
+		}
+		c := factory()
+		owned, err := c.GetDirectNumbers(args[0])
+		if err != nil {
+			return failCmd(cmd, err)
+		}
+		if len(owned) != 1 {
+			return failCmd(cmd, fmt.Errorf("number is not confirmed as owned by this account"))
+		}
+		prior, err := c.GetDirectNumber(args[0])
+		if err != nil {
+			return failCmd(cmd, err)
+		}
+		current := fmt.Sprint(prior["sip"])
+		if current != previous {
+			return failCmd(cmd, fmt.Errorf("current route changed; expected prior SIP ID %q, found %q; re-inspect before writing", previous, current))
+		}
+		sips, err := c.GetSIPs()
+		if err != nil {
+			return failCmd(cmd, err)
+		}
+		if !containsSIP(sips, sipID) {
+			return failCmd(cmd, fmt.Errorf("--sip-id must match an existing SIP ID from sip list"))
+		}
+		if _, err = c.SetDirectNumberSIP(args[0], sipID); err != nil {
+			return failCmd(cmd, err)
+		}
+		readback, err := c.GetDirectNumber(args[0])
+		if err != nil {
+			return failCmd(cmd, fmt.Errorf("route write may have succeeded but read-back failed; restore preview: %v: %w", restore, err))
+		}
+		if fmt.Sprint(readback["sip"]) != sipID {
+			return failCmd(cmd, client.WrapError(client.ErrorProvider, fmt.Errorf("route write completed but read-back did not match; expected %q, received %q; restore preview: %v", sipID, readback["sip"], restore)))
+		}
+		result := map[string]any{"number": args[0], "sip_id": sipID, "previous_sip_id": previous, "restore_preview": restore}
+		if wantsJSON(cmd) {
+			b, _ := json.MarshalIndent(result, "", "  ")
+			fmt.Fprintln(cmd.OutOrStdout(), string(b))
+		} else {
+			fmt.Fprintf(cmd.OutOrStdout(), "Route set for %s to SIP %s. Restore preview: %s\n", args[0], sipID, restoreCommand)
+		}
+		return nil
+	}}
+	set.Flags().String("sip-id", "", "Existing SIP account ID shown by sip list")
+	_ = set.MarkFlagRequired("sip-id")
+	set.Flags().String("previous-sip-id", "", "Previously inspected SIP ID; compare-before-write and restore value")
+	_ = set.MarkFlagRequired("previous-sip-id")
+	root.AddCommand(show, set)
+	return root
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+
+func containsSIP(sips []map[string]interface{}, id string) bool {
+	for _, sip := range sips {
+		if fmt.Sprint(sip["id"]) == id {
+			return true
+		}
+	}
+	return false
 }
 
 // newPhoneListCmd returns the 'phone list' command
@@ -43,11 +144,18 @@ If one or more numbers are specified, retrieves information for those specific n
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
+			if dryRun(cmd) {
+				preview := map[string]any{"method": "GET", "path": "/v1/direct_numbers/", "parameters": map[string]string{}, "side_effect": "read-only request; number filtering occurs locally"}
+				if len(args) > 0 {
+					preview["local_filter"] = map[string]string{"numbers": strings.Join(args, ",")}
+				}
+				return printPreview(cmd, preview)
+			}
 			c := factory()
 
 			dids, err := c.GetDirectNumbers(args...)
 			if err != nil {
-				log.Debugf("Failed to get phone numbers: %v", err)
+				log.Debugf("Phone number lookup failed (details redacted)")
 				return failCmd(cmd, err)
 			}
 
@@ -73,11 +181,14 @@ func newPhoneCountriesParentCmd(factory ClientFactory) *cobra.Command {
 		Short: "List country codes and ISO for direct numbers",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/direct_numbers/countries/", "parameters": map[string]string{}, "side_effect": "read-only request; no state change"})
+			}
 			c := factory()
 
 			countries, err := c.GetDirectCountries()
 			if err != nil {
-				log.Debugf("Failed to get countries: %v", err)
+				log.Debugf("Country lookup failed (details redacted)")
 				return failCmd(cmd, err)
 			}
 
@@ -104,11 +215,17 @@ func newPhoneCountryParentCmd(factory ClientFactory) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
+			if err := client.ValidateResourceID(args[0]); err != nil {
+				return failCmd(cmd, err)
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/direct_numbers/country/", "parameters": map[string]string{"country": args[0]}, "side_effect": "read-only request; no state change"})
+			}
 			c := factory()
 
 			countryData, err := c.GetDirectCountry(args[0])
 			if err != nil {
-				log.Debugf("Failed to get country data: %v", err)
+				log.Debugf("Country data lookup failed (details redacted)")
 				return failCmd(cmd, err)
 			}
 
@@ -135,11 +252,17 @@ func newPhoneNumberCmd(factory ClientFactory) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
+			if err := client.ValidatePhoneNumber(args[0]); err != nil {
+				return failCmd(cmd, err)
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/direct_numbers/number/", "parameters": map[string]string{"number": args[0]}, "side_effect": "read-only request; no state change"})
+			}
 			c := factory()
 
 			info, err := c.GetDirectNumber(args[0])
 			if err != nil {
-				log.Debugf("Failed to get number info: %v", err)
+				log.Debugf("Phone number detail lookup failed (details redacted)")
 				return failCmd(cmd, err)
 			}
 

@@ -1,17 +1,16 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/zadarma/zadarma-cli/internal/client"
+	"github.com/zadarma/zadarma-cli/internal/inbox"
 )
 
 // IncomingSMS represents a received SMS from Zadarma webhook
@@ -24,16 +23,18 @@ type IncomingSMS struct {
 }
 
 // NewSMSCmd creates the 'sms' command group.
-func NewSMSCmd(factory ClientFactory) *cobra.Command {
+func NewSMSCmd(factory SMSClientFactory) *cobra.Command {
 	var phoneNumber string
 	var message string
 	var sender string
+	var language string
 	var phones string
+	defaultInboxDB := os.Getenv("ZADARMA_SMS_INBOX_DB")
 
 	cmd := &cobra.Command{
 		Use:   "sms",
 		Short: "Send SMS messages and listen for incoming webhooks",
-		Long:  "Send SMS messages via Zadarma and receive incoming SMS via webhooks",
+		Long:  "Send SMS messages, read the optional durable local SMS inbox, and manage the account-wide shared webhook.",
 		// Do not show Cobra usage when runtime/API errors occur; usage should be shown only for CLI syntax errors
 		SilenceUsage: true,
 	}
@@ -54,10 +55,32 @@ func NewSMSCmd(factory ClientFactory) *cobra.Command {
 			if phoneNumber == "" || message == "" {
 				return failCmd(cmd, fmt.Errorf("--phone and --message are required"))
 			}
+			if err := validateString("phone", phoneNumber); err != nil {
+				return failCmd(cmd, err)
+			}
+			if err := validateString("message", message); err != nil {
+				return failCmd(cmd, err)
+			}
+			if err := validateString("sender", sender); err != nil {
+				return failCmd(cmd, err)
+			}
+			if err := validateString("language", language); err != nil {
+				return failCmd(cmd, err)
+			}
+			if dryRun(cmd) {
+				params := map[string]string{"number": phoneNumber, "message": message}
+				if sender != "" {
+					params["sender"] = sender
+				}
+				if language != "" {
+					params["language"] = language
+				}
+				return printPreview(cmd, map[string]any{"method": "POST", "path": "/v1/sms/send/", "parameters": params, "side_effect": "send SMS"})
+			}
 
-			c := factory()
+			c := factory(cmd.Context())
 
-			result, err := c.SendSMS(phoneNumber, message, sender)
+			result, err := c.SendSMSWithLanguage(phoneNumber, message, sender, language)
 			if err != nil {
 				return failCmd(cmd, err)
 			}
@@ -67,8 +90,13 @@ func NewSMSCmd(factory ClientFactory) *cobra.Command {
 				fmt.Println(string(out))
 			} else {
 				// Show useful fields from the full response
-				if messages, ok := result["messages"].(float64); ok {
-					fmt.Printf("Messages sent: %.0f\n", messages)
+				fmt.Printf("Outcome: %v\nAccepted recipients: %v\nDenied recipients: %v\n", result["outcome"], result["accepted_recipients"], result["denied_recipients"])
+				if denied, ok := result["denied_numbers"].([]interface{}); ok {
+					for _, item := range denied {
+						if row, ok := item.(map[string]interface{}); ok {
+							fmt.Printf("Denied %v: %v\n", row["number"], row["message"])
+						}
+					}
 				}
 				if cost, ok := result["cost"].(float64); ok {
 					currency, _ := result["currency"].(string)
@@ -92,6 +120,38 @@ func NewSMSCmd(factory ClientFactory) *cobra.Command {
 	sendCmd.Flags().StringVar(&phoneNumber, "phone", "", "Recipient phone number")
 	sendCmd.Flags().StringVar(&message, "message", "", "Message text")
 	sendCmd.Flags().StringVar(&sender, "sender", "", "SMS sender (virtual number or text)")
+	sendCmd.Flags().StringVar(&language, "language", "", "SMS template language")
+
+	var templateLanguage string
+	var templateSkip, templateLimit int
+	templatesCmd := &cobra.Command{Use: "templates", Short: "List SMS templates", RunE: func(cmd *cobra.Command, args []string) error {
+		if err := validateString("language", templateLanguage); err != nil {
+			return failCmd(cmd, err)
+		}
+		if templateSkip < 0 {
+			return failCmd(cmd, fmt.Errorf("--skip must be 0 or greater"))
+		}
+		if templateLimit < 1 || templateLimit > 1000 {
+			return failCmd(cmd, fmt.Errorf("--limit must be from 1 to 1000"))
+		}
+		if dryRun(cmd) {
+			params := map[string]string{"skip": fmt.Sprint(templateSkip), "limit": fmt.Sprint(templateLimit)}
+			if templateLanguage != "" {
+				params["language"] = templateLanguage
+			}
+			return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/sms/templates/", "parameters": params, "side_effect": "read-only request; no state change"})
+		}
+		result, err := factory(cmd.Context()).GetSMSTemplates(templateLanguage, templateSkip, templateLimit)
+		if err != nil {
+			return failCmd(cmd, err)
+		}
+		out, _ := json.MarshalIndent(result, "", "  ")
+		fmt.Fprintln(cmd.OutOrStdout(), string(out))
+		return nil
+	}}
+	templatesCmd.Flags().StringVar(&templateLanguage, "language", "", "Template language")
+	templatesCmd.Flags().IntVar(&templateSkip, "skip", 0, "0-based number of templates to skip")
+	templatesCmd.Flags().IntVar(&templateLimit, "limit", 25, "Number of templates to return (1-1000)")
 
 	sendersCmd := &cobra.Command{
 		Use:   "senders [phones]",
@@ -115,8 +175,14 @@ func NewSMSCmd(factory ClientFactory) *cobra.Command {
 			if phones == "" {
 				return failCmd(cmd, fmt.Errorf("--phones is required (or pass phone numbers as args)"))
 			}
+			if err := validateString("phones", phones); err != nil {
+				return failCmd(cmd, err)
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/sms/senderid/", "parameters": map[string]string{"phones": phones}, "side_effect": "read-only request; no state change"})
+			}
 
-			c := factory()
+			c := factory(cmd.Context())
 
 			result, err := c.GetSMSSenders(phones)
 			if err != nil {
@@ -188,87 +254,46 @@ Examples:
 			if port == "" {
 				port = "8080"
 			}
-
-			webhookFlag, _ := cmd.Flags().GetString("webhook")
-
-			c := factory()
-
-			// Start HTTP server for listening
-			validateChan := make(chan string, 1)
-			serverErr := make(chan error, 1)
-
-			go func() {
-				serverErr <- startSMSListener(port, jsonOutput, validateChan)
-			}()
-
-			// Give server time to start
-			time.Sleep(500 * time.Millisecond)
-
-			if webhookFlag != "" {
-				// Case A: Register new webhook and wait for validation
-				fmt.Printf("Registering webhook URL: %s\n", webhookFlag)
-				if _, err := c.SetWebhook(webhookFlag); err != nil {
-					return failCmd(cmd, fmt.Errorf("failed to set webhook URL: %w", err))
-				}
-				fmt.Println("✓ Webhook registered")
-
-				// Check current hooks state
-				webhookInfo, _ := c.GetWebhooks()
-				hooks, _ := webhookInfo["hooks"].(map[string]interface{})
-				smsEnabled := false
-				if hooks != nil {
-					if v, ok := hooks["sms"]; ok {
-						smsEnabled = v == "true" || v == true
-					}
-				}
-
-				if !smsEnabled {
-					if _, err := c.SetWebhookHooks(true); err != nil {
-						errStr := err.Error()
-						if !strings.Contains(errStr, "Update error") {
-							return failCmd(cmd, fmt.Errorf("failed to enable sms hooks: %w", err))
-						}
-					}
-				}
-				fmt.Println("✓ SMS webhooks enabled")
-
-				// Wait for validation (zd_echo) with 60 second timeout
-				fmt.Println("[INFO] Waiting for Zadarma validation (zd_echo request)...")
-				fmt.Println("[INFO] Timeout: 60 seconds")
-
-				select {
-				case echoValue := <-validateChan:
-					fmt.Printf("Received zd_echo: %s\n", echoValue)
-					fmt.Println("Webhook validated successfully!")
-				case <-time.After(60 * time.Second):
-					return failCmd(cmd, fmt.Errorf("validation timeout: Zadarma did not send zd_echo within 60 seconds. Check that your URL is accessible"))
-				}
-			} else {
-				// Case B: Use existing webhook
-				webhookInfo, err := c.GetWebhooks()
-				if err != nil {
-					return failCmd(cmd, fmt.Errorf("failed to fetch webhook info: %w", err))
-				}
-
-				currentURL, ok := webhookInfo["url"]
-				if !ok || currentURL == nil || fmt.Sprint(currentURL) == "" {
-					return failCmd(cmd, fmt.Errorf("no webhook URL configured. Run 'zadarma sms set-webhook <URL>' first to configure a webhook"))
-				}
-
-				fmt.Printf("Using webhook URL: %v\n", currentURL)
+			if err := validatePort(port); err != nil {
+				return failCmd(cmd, err)
 			}
 
-			fmt.Printf("\n🐧 Zadarma SMS Listener starting on port %s...\n", port)
-			fmt.Println("Waiting for incoming SMS... (Press Ctrl+C to stop)")
-			fmt.Println()
+			webhookFlag, _ := cmd.Flags().GetString("webhook")
+			inboxDB, _ := cmd.Flags().GetString("inbox-db")
+			retentionDays, _ := cmd.Flags().GetInt("retention-days")
+			if err := validateInboxOptions(inboxDB, retentionDays); err != nil {
+				return failCmd(cmd, err)
+			}
+			if webhookFlag != "" {
+				if err := validateString("webhook", webhookFlag); err != nil {
+					return failCmd(cmd, err)
+				}
+				if err := client.ValidateWebhookURL(webhookFlag); err != nil {
+					return failCmd(cmd, err)
+				}
+			}
+			if dryRun(cmd) {
+				if webhookFlag != "" {
+					if err := validateString("webhook", webhookFlag); err != nil {
+						return failCmd(cmd, err)
+					}
+					if err := client.ValidateWebhookURL(webhookFlag); err != nil {
+						return failCmd(cmd, err)
+					}
+					return printPreview(cmd, listenerPreview(webhookFlag, inboxDB, retentionDays))
+				}
+				return printPreview(cmd, listenerPreview("", inboxDB, retentionDays))
+			}
 
-			// Return error from server if any
-			return <-serverErr
+			c := factory(cmd.Context())
+			return failCmd(cmd, runConfiguredSMSListener(cmd.Context(), port, webhookFlag, c, jsonOutput, smsEchoTimeout, inboxDB, retentionDays))
 		},
 	}
 
 	listenCmd.Flags().StringP("port", "p", "8080", "Port to listen on")
 	listenCmd.Flags().StringP("webhook", "w", "", "Webhook URL to register before listening")
+	listenCmd.Flags().String("inbox-db", defaultInboxDB, "Optional private SQLite inbox database (or ZADARMA_SMS_INBOX_DB)")
+	listenCmd.Flags().Int("retention-days", 90, "Delete inbox messages older than this many days (0 keeps them indefinitely)")
 	// Silence usage for listen command
 	listenCmd.SilenceUsage = true
 
@@ -298,50 +323,36 @@ Examples:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
 			webhookURL := args[0]
+			if err := validateString("webhook URL", webhookURL); err != nil {
+				return failCmd(cmd, err)
+			}
+			if err := client.ValidateWebhookURL(webhookURL); err != nil {
+				return failCmd(cmd, err)
+			}
 			port, _ := cmd.Flags().GetString("port")
 			if port == "" {
 				port = "8080"
 			}
-
-			c := factory()
-
-			// Register the webhook URL
-			fmt.Printf("Registering webhook URL: %s\n", webhookURL)
-			res, err := c.SetWebhook(webhookURL)
-			if err != nil {
-				return failCmd(cmd, fmt.Errorf("failed to set webhook URL: %w", err))
+			if err := validatePort(port); err != nil {
+				return failCmd(cmd, err)
+			}
+			inboxDB, _ := cmd.Flags().GetString("inbox-db")
+			retentionDays, _ := cmd.Flags().GetInt("retention-days")
+			if err := validateInboxOptions(inboxDB, retentionDays); err != nil {
+				return failCmd(cmd, err)
+			}
+			if dryRun(cmd) {
+				return printPreview(cmd, listenerPreview(webhookURL, inboxDB, retentionDays))
 			}
 
-			if jsonOutput {
-				out, _ := json.MarshalIndent(res, "", "  ")
-				fmt.Println(string(out))
-			} else {
-				fmt.Printf("✓ Webhook registered\n")
-			}
-
-			// Enable SMS webhook notifications
-			fmt.Println("Enabling SMS webhook notifications...")
-			res, err = c.SetWebhookHooks(true)
-			if err != nil {
-				return failCmd(cmd, fmt.Errorf("failed to enable sms hooks: %w", err))
-			}
-
-			if jsonOutput {
-				out, _ := json.MarshalIndent(res, "", "  ")
-				fmt.Println(string(out))
-			} else {
-				fmt.Printf("✓ SMS webhooks enabled\n")
-			}
-
-			fmt.Printf("\n🐧 Zadarma SMS Listener starting on port %s...\n", port)
-			fmt.Println("Waiting for incoming SMS... (Press Ctrl+C to stop)")
-			fmt.Println()
-
-			return startSMSListener(port, jsonOutput, nil)
+			c := factory(cmd.Context())
+			return failCmd(cmd, runConfiguredSMSListener(cmd.Context(), port, webhookURL, c, jsonOutput, smsEchoTimeout, inboxDB, retentionDays))
 		},
 	}
 
 	setWebhookCmd.Flags().StringP("port", "p", "8080", "Port to listen on")
+	setWebhookCmd.Flags().String("inbox-db", defaultInboxDB, "Optional private SQLite inbox database (or ZADARMA_SMS_INBOX_DB)")
+	setWebhookCmd.Flags().Int("retention-days", 90, "Delete inbox messages older than this many days (0 keeps them indefinitely)")
 	// Silence usage for set-webhook command
 	setWebhookCmd.SilenceUsage = true
 
@@ -351,7 +362,10 @@ Examples:
 		Long:  "Retrieves the currently configured webhook URL from Zadarma.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonOutput := wantsJSON(cmd)
-			c := factory()
+			if dryRun(cmd) {
+				return printPreview(cmd, map[string]any{"method": "GET", "path": "/v1/pbx/webhooks/", "parameters": map[string]string{}, "side_effect": "read-only request; no state change"})
+			}
+			c := factory(cmd.Context())
 
 			result, err := c.GetWebhooks()
 			if err != nil {
@@ -363,7 +377,7 @@ Examples:
 				fmt.Println(string(out))
 			} else {
 				if v, ok := result["url"]; ok && v != nil && v != "" {
-					fmt.Printf("Webhook URL: %v\n", v)
+					fmt.Printf("Webhook URL: %q\n", fmt.Sprint(v))
 					if hooks, ok := result["hooks"].(map[string]interface{}); ok {
 						fmt.Println("Enabled hooks:")
 						for hook, enabled := range hooks {
@@ -379,165 +393,73 @@ Examples:
 		SilenceUsage: true,
 	}
 
+	webhookCmd := newSMSWebhookCmd(factory)
+	inboxCmd := newSMSInboxCmd(defaultInboxDB)
+
 	cmd.AddCommand(sendCmd)
+	cmd.AddCommand(templatesCmd)
 	cmd.AddCommand(sendersCmd)
 	cmd.AddCommand(listenCmd)
 	cmd.AddCommand(setWebhookCmd)
 	cmd.AddCommand(getWebhookCmd)
+	cmd.AddCommand(webhookCmd)
+	cmd.AddCommand(inboxCmd)
 	return cmd
 }
 
-// printSMSEvent formats an incoming SMS event for text output
-func printSMSEvent(sms *IncomingSMS) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	defer func() { _ = w.Flush() }()
-
-	_, _ = fmt.Fprintln(w, "--- INCOMING SMS ---")
-	_, _ = fmt.Fprintln(w, "FROM\t", sms.CallerID)
-	_, _ = fmt.Fprintln(w, "TO\t", sms.CallerDid)
-	_, _ = fmt.Fprintln(w, "TEXT\t", sms.Text)
-	if sms.Timestamp != "" {
-		_, _ = fmt.Fprintln(w, "TIME\t", sms.Timestamp)
+func validateInboxOptions(path string, retentionDays int) error {
+	if path != "" {
+		if err := validateString("inbox database path", path); err != nil {
+			return err
+		}
+		if err := inbox.ValidatePath(path); err != nil {
+			return err
+		}
 	}
-	_, _ = fmt.Fprintln(w, "-------------------")
+	if retentionDays < 0 || retentionDays > 36500 {
+		return fmt.Errorf("--retention-days must be from 0 to 36500")
+	}
+	return nil
 }
 
-// isAllowedOrigin checks if the request originates from Zadarma servers
-func isAllowedOrigin(r *http.Request) bool {
-	// Check X-Forwarded-For header (if behind proxy)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// Take the first IP (original client)
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 {
-			// For security, we also check the Host header or referer
-			host := r.Host
-			if strings.HasSuffix(host, ".zadarma.com") {
-				return true
-			}
+func listenerPreview(target, dbPath string, retentionDays int) map[string]any {
+	var preview map[string]any
+	if target == "" {
+		preview = map[string]any{"method": "GET", "path": "/v1/pbx/webhooks/", "side_effect": "read current shared webhook settings; no mutation"}
+	} else {
+		preview = map[string]any{
+			"requests": []map[string]any{
+				{"method": "GET", "path": "/v1/pbx/webhooks/"},
+				{"method": "POST", "path": "/v1/pbx/webhooks/url/", "parameters": map[string]string{"url": target}},
+				{"method": "POST", "path": "/v1/pbx/webhooks/hooks/", "parameters": map[string]string{"sms": "true"}, "conditional": "only when SMS hook is disabled"},
+				{"method": "GET", "path": "/v1/pbx/webhooks/", "purpose": "verify registered URL and SMS hook"},
+			},
+			"shared_hook_effects": map[string]string{
+				"number_lookup":      "listener has no consumer; if enabled, setup stops before URL changes",
+				"call_tracking":      "listener has no consumer; if enabled, setup stops before URL changes",
+				"sms":                "delivered to this listener if enabled",
+				"speech_recognition": "listener has no consumer; if enabled, setup stops before URL changes",
+			},
+			"remote_hook_state": "unknown offline; run 'sms webhook inspect' first; route enabled non-SMS hooks to their existing consumer or disable them",
+			"side_effect":       "replace account-wide webhook destination and ensure SMS hook enabled only when no non-SMS hook is enabled",
 		}
 	}
-
-	// Check the Origin header
-	if origin := r.Header.Get("Origin"); origin != "" {
-		if strings.Contains(origin, "zadarma.com") {
-			return true
-		}
+	if dbPath != "" {
+		preview["local_inbox"] = map[string]any{"database": dbPath, "retention_days": retentionDays, "privacy": "database 0600 in private 0700 parent"}
 	}
-
-	// Check the Referer header
-	if referer := r.Header.Get("Referer"); referer != "" {
-		if strings.Contains(referer, "zadarma.com") {
-			return true
-		}
-	}
-
-	// Also allow requests where the Host matches our expected Zadarma webhook pattern
-	// In production, Zadarma calls our webhook URL directly
-	return true // Default allow for now since we can't easily verify in all proxy scenarios
+	return preview
 }
 
-// startSMSListener starts an HTTP server to listen for incoming SMS webhooks.
-// If validateChan is not nil, it will be sent the zd_echo value when validation request is received.
-func startSMSListener(port string, jsonOutput bool, validateChan chan string) error {
-	// HTTP handler for incoming SMS
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// Security: verify request is from Zadarma
-		if !isAllowedOrigin(r) {
-			fmt.Printf("[SECURITY] Blocked request from untrusted origin: %s\n", r.RemoteAddr)
-			w.WriteHeader(http.StatusForbidden)
-			return
+func runConfiguredSMSListener(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, dbPath string, retentionDays int) error {
+	var store SMSInbox
+	if dbPath != "" {
+		var err error
+		database, err := inbox.Open(dbPath, retentionDays)
+		if err != nil {
+			return client.WrapError(client.ErrorRuntime, err)
 		}
-		// Handle Zadarma verification (zd_echo)
-		if echo := r.URL.Query().Get("zd_echo"); echo != "" {
-			_, _ = fmt.Fprint(w, echo)
-
-			// Send to channel if provided
-			if validateChan != nil {
-				select {
-				case validateChan <- echo:
-				default:
-				}
-			}
-
-			fmt.Printf("[DEBUG] zd_echo request received: %s\n", echo)
-			fmt.Printf("[DEBUG] Responding with: %s\n", echo)
-			fmt.Printf("[DEBUG] Full response headers: Content-Type=%s\n", w.Header().Get("Content-Type"))
-			fmt.Println("[INFO] Webhook validation successful! Continuing to listen for SMS...")
-			return
-		}
-
-		if r.Method == "POST" {
-			body, _ := io.ReadAll(r.Body)
-			_ = r.Body.Close()
-
-			// Parse form-encoded body (e.g., event=SMS&result=%7B...%7D)
-			form, parseErr := url.ParseQuery(string(body))
-			if parseErr != nil {
-				fmt.Printf("[ERROR] Failed to parse form data: %v\n", parseErr)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			event := form.Get("event")
-
-			if event == "SMS" {
-				// Get the URL-encoded JSON result
-				resultEncoded := form.Get("result")
-				if resultEncoded == "" {
-					fmt.Println("[ERROR] Missing 'result' field in SMS event")
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-
-				// Decode URL-encoded JSON
-				resultJSON, decodeErr := url.QueryUnescape(resultEncoded)
-				if decodeErr != nil {
-					fmt.Printf("[ERROR] Failed to decode result: %v\n", decodeErr)
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-
-				// Parse inner JSON
-				var sms IncomingSMS
-				if jsonErr := json.Unmarshal([]byte(resultJSON), &sms); jsonErr != nil {
-					fmt.Printf("[ERROR] Failed to parse SMS JSON: %v\n", jsonErr)
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-
-				if jsonOutput {
-					out, _ := json.MarshalIndent(sms, "", "  ")
-					fmt.Println(string(out))
-				} else {
-					printSMSEvent(&sms)
-				}
-			} else if event != "" {
-				// Other event types
-				if jsonOutput {
-					eventData := map[string]string{"event": event}
-					out, _ := json.MarshalIndent(eventData, "", "  ")
-					fmt.Println(string(out))
-				} else {
-					fmt.Printf("[EVENT] %s\n", event)
-				}
-			} else {
-				// No event field - raw output
-				if jsonOutput {
-					errData := map[string]interface{}{
-						"error": "No 'event' field in webhook body",
-						"raw":   string(body),
-					}
-					out, _ := json.MarshalIndent(errData, "", "  ")
-					fmt.Println(string(out))
-				} else {
-					fmt.Printf("[WEBHOOK] Raw body: %s\n", string(body))
-				}
-			}
-
-			w.WriteHeader(http.StatusOK)
-			_, _ = fmt.Fprint(w, "OK")
-		}
-	})
-
-	return http.ListenAndServe(":"+port, nil)
+		defer database.Close()
+		store = database
+	}
+	return runSMSListenerWithInbox(ctx, port, target, c, jsonOutput, echoTimeout, store)
 }

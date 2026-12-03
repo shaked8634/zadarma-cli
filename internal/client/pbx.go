@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // GetPBXInfo fetches PBX configuration information. If pbxID or numbers are provided they are passed as query parameters.
@@ -36,9 +37,9 @@ func (c *Client) GetPBXInfo(pbxID, numbers string) (map[string]interface{}, erro
 			}
 		}
 		if msg == "" {
-			return nil, fmt.Errorf("API error: unknown status")
+			return nil, ProviderErrorf("API error: unknown status")
 		}
-		return nil, fmt.Errorf("API error: %s", msg)
+		return nil, ProviderErrorf("API error: %s", msg)
 	}
 
 	// Prefer nested data if present
@@ -90,7 +91,7 @@ func (c *Client) SetWebhook(urlStr string) (map[string]interface{}, error) {
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Data, nil
@@ -98,7 +99,7 @@ func (c *Client) SetWebhook(urlStr string) (map[string]interface{}, error) {
 
 // GetWebhooks returns the current notification URL.
 func (c *Client) GetWebhooks() (map[string]interface{}, error) {
-	method := "/pbx/webhooks/url/"
+	method := "/pbx/webhooks/"
 	params := url.Values{}
 
 	var raw map[string]interface{}
@@ -112,9 +113,9 @@ func (c *Client) GetWebhooks() (map[string]interface{}, error) {
 			msg = m
 		}
 		if msg == "" {
-			return nil, fmt.Errorf("API error: unknown status")
+			return nil, ProviderErrorf("API error: unknown status")
 		}
-		return nil, fmt.Errorf("API error: %s", msg)
+		return nil, ProviderErrorf("API error: %s", msg)
 	}
 
 	// Check if response has nested "data" field (some APIs wrap it)
@@ -137,13 +138,18 @@ func (c *Client) GetWebhooks() (map[string]interface{}, error) {
 // SetWebhookHooks enables or disables webhook event types (e.g., sms).
 // It posts to /pbx/webhooks/hooks with form-encoded parameters like sms=true
 func (c *Client) SetWebhookHooks(enableSMS bool) (map[string]interface{}, error) {
+	return c.SetWebhookHook("sms", enableSMS)
+}
+
+// SetWebhookHook changes one shared webhook event without altering other hooks.
+func (c *Client) SetWebhookHook(name string, enabled bool) (map[string]interface{}, error) {
+	allowed := map[string]bool{"number_lookup": true, "call_tracking": true, "sms": true, "speech_recognition": true}
+	if !allowed[name] {
+		return nil, fmt.Errorf("unsupported webhook event %q", name)
+	}
 	method := "/pbx/webhooks/hooks/"
 	params := url.Values{}
-	if enableSMS {
-		params.Set("sms", "true")
-	} else {
-		params.Set("sms", "false")
-	}
+	params.Set(name, strconv.FormatBool(enabled))
 
 	var raw map[string]interface{}
 	if err := c.Post(method, params, nil, &raw); err != nil {
@@ -156,9 +162,9 @@ func (c *Client) SetWebhookHooks(enableSMS bool) (map[string]interface{}, error)
 			msg = m
 		}
 		if msg == "" {
-			return nil, fmt.Errorf("API error: unknown status")
+			return nil, ProviderErrorf("API error: unknown status")
 		}
-		return nil, fmt.Errorf("API error: %s", msg)
+		return nil, ProviderErrorf("API error: %s", msg)
 	}
 
 	// Check for nested data
@@ -181,6 +187,25 @@ func (c *Client) SetWebhookHooks(enableSMS bool) (map[string]interface{}, error)
 	return out, nil
 }
 
+// DeleteWebhook removes the shared URL while preserving the enabled hook flags.
+func (c *Client) DeleteWebhook() (map[string]interface{}, error) {
+	var raw map[string]interface{}
+	if err := c.Delete("/pbx/webhooks/url/", url.Values{}, &raw); err != nil {
+		return nil, err
+	}
+	if status, _ := raw["status"].(string); status != "success" {
+		message, _ := raw["message"].(string)
+		if message == "" {
+			message = status
+		}
+		if message == "" {
+			message = "unknown status"
+		}
+		return nil, ProviderErrorf("API error: %s", message)
+	}
+	return raw, nil
+}
+
 // GetPBXInternalStatus fetches PBX internal status for a specific PBX ID.
 // API: GET /v1/pbx/internal/{pbxId}/status/
 func (c *Client) GetPBXInternalStatus(pbxID string) (map[string]interface{}, error) {
@@ -197,7 +222,7 @@ func (c *Client) GetPBXInternalStatus(pbxID string) (map[string]interface{}, err
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Data, nil
@@ -219,7 +244,7 @@ func (c *Client) GetPBXInternalInfo(pbxID string) (map[string]interface{}, error
 	}
 
 	if resp.Status != "success" {
-		return nil, fmt.Errorf("API error: %s", resp.Status)
+		return nil, ProviderErrorf("API error: %s", resp.Status)
 	}
 
 	return resp.Data, nil

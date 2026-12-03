@@ -37,6 +37,9 @@ zadarma
 zadarma-cli
 zadarma-test
 zadarma-linux-*
+# The source directory shares the binary basename; keep its Go tests visible.
+!cmd/zadarma/
+!cmd/zadarma/main_test.go
 
 # Build artifacts
 dist/
