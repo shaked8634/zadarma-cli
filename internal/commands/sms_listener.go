@@ -76,7 +76,7 @@ func newSMSHandlerWithInbox(secret string, jsonOutput bool, accept func(string),
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		defer r.Body.Close()
+		defer func() { _ = r.Body.Close() }()
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSMSWebhookBody))
 		if err != nil {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
@@ -265,7 +265,7 @@ func waitForSMSServer(ctx context.Context, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusMethodNotAllowed {
 		return fmt.Errorf("unexpected readiness status %d", response.StatusCode)
 	}

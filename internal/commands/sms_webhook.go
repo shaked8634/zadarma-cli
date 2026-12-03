@@ -24,9 +24,9 @@ func newSMSWebhookCmd(factory SMSClientFactory) *cobra.Command {
 			return writeWebhookJSON(cmd, settings)
 		}
 		urlValue, _ := settings["url"].(string)
-		fmt.Fprintf(cmd.OutOrStdout(), "Shared webhook URL: %q\n", urlValue)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Shared webhook URL: %q\n", urlValue)
 		for _, event := range webhookEventNames {
-			fmt.Fprintf(cmd.OutOrStdout(), "%-20s %t\n", event, webhookEnabled(settings, event))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-20s %t\n", event, webhookEnabled(settings, event))
 		}
 		return nil
 	}}
@@ -150,21 +150,21 @@ func writeWebhookResult(cmd *cobra.Command, value map[string]any) error {
 		return writeWebhookJSON(cmd, value)
 	}
 	if changed, ok := value["changed"].(bool); ok && !changed {
-		fmt.Fprintln(cmd.OutOrStdout(), "Webhook settings already match the requested state.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Webhook settings already match the requested state.")
 	}
 	if event, ok := value["event"].(string); ok {
-		fmt.Fprintf(cmd.OutOrStdout(), "Webhook event %s is now %t.\n", event, value["enabled"])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Webhook event %s is now %t.\n", event, value["enabled"])
 	} else if changed, ok := value["changed"].(bool); ok && changed {
-		fmt.Fprintln(cmd.OutOrStdout(), "Webhook settings updated.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Webhook settings updated.")
 	}
 	if previous, ok := value["previous"].(map[string]interface{}); ok {
-		fmt.Fprintf(cmd.OutOrStdout(), "Previous URL: %q\n", previous["url"])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Previous URL: %q\n", previous["url"])
 	}
 	if current, ok := value["current"].(map[string]interface{}); ok {
-		fmt.Fprintf(cmd.OutOrStdout(), "Current URL: %q\n", current["url"])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Current URL: %q\n", current["url"])
 	}
 	if settings, ok := value["settings"].(map[string]interface{}); ok {
-		fmt.Fprintf(cmd.OutOrStdout(), "Shared webhook URL: %q\n", settings["url"])
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Shared webhook URL: %q\n", settings["url"])
 	}
 	return nil
 }

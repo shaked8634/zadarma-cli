@@ -153,17 +153,17 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	}
 	mediaSession, err := media.NewSession(media.Config{BindAddress: &net.UDPAddr{IP: s.cfg.MediaBindIP}, Codec: negotiated.Codec})
 	if err != nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusInternalServerError, "Media Error", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusInternalServerError, "Media Error", nil))
 		return
 	}
 	defer func() { _ = mediaSession.Close() }()
 	if err = mediaSession.SetRemote(negotiated.RemoteAddr); err != nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptableHere, "Invalid Media Address", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptableHere, "Invalid Media Address", nil))
 		return
 	}
 	dialog, err := s.dialogs.ReadInvite(req, tx)
 	if err != nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusBadRequest, "Invalid Dialog", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusBadRequest, "Invalid Dialog", nil))
 		return
 	}
 	call := &activeCall{dialog: dialog, media: mediaSession}
@@ -258,7 +258,7 @@ func (s *Inbound) ActiveCalls() int { s.callsMu.Lock(); defer s.callsMu.Unlock()
 
 func (s *Inbound) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 	if s.dialogs == nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
 		return
 	}
 	dialog, err := s.dialogs.MatchDialogRequest(req)
@@ -271,7 +271,7 @@ func (s *Inbound) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 		}
 	}
 	if err = s.dialogs.ReadBye(req, tx); err != nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
 	}
 }
 

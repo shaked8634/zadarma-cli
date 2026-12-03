@@ -165,7 +165,7 @@ func TestHangupCancelsSynthesis(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- engine.Run(context.Background(), s) }()
 	<-started
-	s.Close()
+	_ = s.Close()
 	select {
 	case err := <-done:
 		if !errors.Is(err, voice.ErrClosed) {

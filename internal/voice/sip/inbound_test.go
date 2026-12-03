@@ -49,7 +49,7 @@ func newIndependentCaller(t *testing.T) *independentCaller {
 	dialogs := sipgo.NewDialogClientCache(client, contact)
 	server.OnBye(func(req *sip.Request, tx sip.ServerTransaction) {
 		if err := dialogs.ReadBye(req, tx); err != nil {
-			tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
+			_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
 		}
 	})
 	c := &independentCaller{ua: ua, client: client, server: server, dialogs: dialogs, conn: conn, done: make(chan error, 1)}
@@ -277,7 +277,7 @@ func TestControlledRestartWhileIdleAndDuringCallReleasesSockets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Close()
+	defer func() { _ = m.Close() }()
 	if err = peer.answer(ctx, dlg, m); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestInboundCancellationMissedBusyAndRemoteHangup(t *testing.T) {
 		if err := service.Start(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		defer service.Close()
+		defer func() { _ = service.Close() }()
 		peer := newIndependentCaller(t)
 		defer peer.close()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -396,7 +396,7 @@ func TestInboundCancellationMissedBusyAndRemoteHangup(t *testing.T) {
 		if err := service.Start(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		defer service.Close()
+		defer func() { _ = service.Close() }()
 		first := newIndependentCaller(t)
 		defer first.close()
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

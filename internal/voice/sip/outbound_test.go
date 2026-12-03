@@ -76,7 +76,7 @@ func newMockCallee(t *testing.T, mode calleeMode) *mockCallee {
 	server.OnAck(func(req *sip.Request, tx sip.ServerTransaction) { _ = c.dialogs.ReadAck(req, tx) })
 	server.OnBye(func(req *sip.Request, tx sip.ServerTransaction) {
 		if err := c.dialogs.ReadBye(req, tx); err != nil {
-			tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog missing", nil))
+			_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog missing", nil))
 		}
 		c.byeOnce.Do(func() { close(c.byeSeen) })
 	})
@@ -150,7 +150,7 @@ func (c *mockCallee) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 		_ = dialog.Respond(sip.StatusInternalServerError, "Media Error", nil)
 		return
 	}
-	defer m.Close()
+	defer func() { _ = m.Close() }()
 	if err = m.SetRemote(negotiated.RemoteAddr); err != nil {
 		return
 	}
@@ -186,7 +186,7 @@ func (c *mockCallee) answer(req *sip.Request, tx sip.ServerTransaction) {
 	if err != nil {
 		return
 	}
-	defer m.Close()
+	defer func() { _ = m.Close() }()
 	_ = m.SetRemote(negotiated.RemoteAddr)
 	answer, err := media.BuildSDP(media.SDPConfig{BindAddress: m.LocalAddr(), AdvertisedIP: net.ParseIP("127.0.0.1"), MediaPort: m.LocalAddr().Port, Codecs: []media.Codec{negotiated.Codec}})
 	if err != nil {

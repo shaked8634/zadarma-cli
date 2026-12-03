@@ -236,7 +236,7 @@ func TestReceiveBackpressureDropsNewestWithoutGrowingLatency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	for seq := uint16(1); seq <= 3; seq++ {
 		packet, err := (&rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: PCMU.PayloadType, SequenceNumber: seq, Timestamp: uint32(seq) * RTPFrameSamples, SSRC: 8}, Payload: make([]byte, RTPFrameBytes)}).Marshal()
 		if err != nil {

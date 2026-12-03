@@ -65,7 +65,7 @@ func (p *smsProvider) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.mu.Unlock()
 		if failFinal {
-			w.Write([]byte("{"))
+			_, _ = w.Write([]byte("{"))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -596,7 +596,7 @@ func TestBothSMSCommandsBindFailureMakesNoProviderCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer func() { _ = listener.Close() }()
 			port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 			provider, server := newSMSProvider(t, "", false)
 			defer server.Close()

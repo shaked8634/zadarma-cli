@@ -47,7 +47,7 @@ func newSMSInboxCmd(defaultDB string) *cobra.Command {
 		if err != nil {
 			return failCmd(cmd, client.WrapError(client.ErrorRuntime, err))
 		}
-		defer store.Close()
+		defer func() { _ = store.Close() }()
 		page, err := store.List(cmd.Context(), after, limit)
 		if err != nil {
 			return failCmd(cmd, client.WrapError(client.ErrorRuntime, err))
@@ -56,10 +56,10 @@ func newSMSInboxCmd(defaultDB string) *cobra.Command {
 			return writeWebhookJSON(cmd, page)
 		}
 		for _, m := range page.Messages {
-			fmt.Fprintf(cmd.OutOrStdout(), "id=%d received=%s from=%q to=%q text=%q\n", m.ID, m.ReceivedAt.Format("2006-01-02T15:04:05Z07:00"), m.CallerID, m.CallerDID, m.Text)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "id=%d received=%s from=%q to=%q text=%q\n", m.ID, m.ReceivedAt.Format("2006-01-02T15:04:05Z07:00"), m.CallerID, m.CallerDID, m.Text)
 		}
 		if page.NextAfterID > 0 {
-			fmt.Fprintf(cmd.OutOrStdout(), "next: --after-id %d\n", page.NextAfterID)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "next: --after-id %d\n", page.NextAfterID)
 		}
 		return nil
 	}}
@@ -87,7 +87,7 @@ func newSMSInboxCmd(defaultDB string) *cobra.Command {
 		if err != nil {
 			return failCmd(cmd, client.WrapError(client.ErrorRuntime, err))
 		}
-		defer store.Close()
+		defer func() { _ = store.Close() }()
 		message, err := store.Show(cmd.Context(), id)
 		if err != nil {
 			return failCmd(cmd, client.WrapError(client.ErrorRuntime, err))
@@ -95,7 +95,7 @@ func newSMSInboxCmd(defaultDB string) *cobra.Command {
 		if wantsJSON(cmd) {
 			return writeWebhookJSON(cmd, message)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "ID: %d\nReceived: %s\nFrom: %q\nTo: %q\nText: %q\n", message.ID, message.ReceivedAt.Format("2006-01-02T15:04:05Z07:00"), message.CallerID, message.CallerDID, message.Text)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "ID: %d\nReceived: %s\nFrom: %q\nTo: %q\nText: %q\n", message.ID, message.ReceivedAt.Format("2006-01-02T15:04:05Z07:00"), message.CallerID, message.CallerDID, message.Text)
 		return nil
 	}}
 	show.Flags().StringVar(&dbPath, "db", defaultDB, "Private SQLite inbox path (or ZADARMA_SMS_INBOX_DB)")

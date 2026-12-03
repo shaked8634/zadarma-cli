@@ -111,7 +111,7 @@ func TestRetentionPrunesOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	page, err := store.List(context.Background(), 0, 10)
 	if err != nil {
 		t.Fatal(err)

@@ -150,7 +150,7 @@ func Dial(parent context.Context, cfg DialConfig) error {
 			mediaSession.NotifyRemoteHangup()
 		}
 		if byeErr := dialogs.ReadBye(req, tx); byeErr != nil {
-			tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
+			_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
 		}
 	})
 	go func() { serveDone <- server.ServeUDP(conn) }()

@@ -46,7 +46,7 @@ func TestPhoneRouteWriteFailureAfterWriteHasRestorePreview(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/v1/direct_numbers/":
-					fmt.Fprint(w, `{"status":"success","info":[{"number":"14155550123"}]}`)
+					_, _ = fmt.Fprint(w, `{"status":"success","info":[{"number":"14155550123"}]}`)
 				case "/v1/direct_numbers/number/":
 					readbacks++
 					if mode == "readback-failure" && readbacks == 2 {
@@ -54,14 +54,14 @@ func TestPhoneRouteWriteFailureAfterWriteHasRestorePreview(t *testing.T) {
 						return
 					}
 					if readbacks == 1 {
-						fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10001"}}`)
+						_, _ = fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10001"}}`)
 					} else if mode == "mismatch" {
-						fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10003"}}`)
+						_, _ = fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10003"}}`)
 					} else {
-						fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10002"}}`)
+						_, _ = fmt.Fprint(w, `{"status":"success","info":{"number":"14155550123","sip":"10002"}}`)
 					}
 				case "/v1/sip/":
-					fmt.Fprint(w, `{"status":"success","sips":[{"id":"10002"}]}`)
+					_, _ = fmt.Fprint(w, `{"status":"success","sips":[{"id":"10002"}]}`)
 				case "/v1/direct_numbers/set_sip_id/":
 					if r.Method != http.MethodPut {
 						t.Errorf("method=%s", r.Method)
@@ -73,7 +73,7 @@ func TestPhoneRouteWriteFailureAfterWriteHasRestorePreview(t *testing.T) {
 						t.Errorf("form=%v", r.PostForm)
 					}
 					writes++
-					fmt.Fprint(w, `{"status":"success"}`)
+					_, _ = fmt.Fprint(w, `{"status":"success"}`)
 				default:
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 					http.NotFound(w, r)

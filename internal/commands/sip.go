@@ -242,9 +242,9 @@ func newSIPForwardingCmd(factory ClientFactory) *cobra.Command {
 func writeJSONOrText(cmd *cobra.Command, value map[string]interface{}, message string) error {
 	if wantsJSON(cmd) {
 		b, _ := json.MarshalIndent(value, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(b))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(b))
 	} else {
-		fmt.Fprintln(cmd.OutOrStdout(), message)
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), message)
 	}
 	return nil
 }

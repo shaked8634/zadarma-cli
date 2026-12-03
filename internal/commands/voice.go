@@ -118,13 +118,13 @@ func NewVoiceCmd(credentials func() (string, string)) *cobra.Command {
 			if err = inbound.Start(cmd.Context()); err != nil {
 				return failCmd(cmd, err)
 			}
-			defer inbound.Close()
+			defer func() { _ = inbound.Close() }()
 			writeServeEvent(map[string]any{"type": "service", "state": "listening", "timestamp": time.Now().UTC(), "listen": inbound.LocalAddr().String()})
 			registration, err := voicesip.NewRegistrarClient(voicesip.RegistrarConfig{Address: regAddr, Username: user, Password: password, ContactHost: advertiseIP, ContactPort: inbound.LocalAddr().Port})
 			if err != nil {
 				return failCmd(cmd, err)
 			}
-			defer registration.Close()
+			defer func() { _ = registration.Close() }()
 			regDone := make(chan error, 1)
 			go func() {
 				regDone <- voicesip.KeepRegistered(cmd.Context(), registration, voicesip.RegistrationPolicy{Expires: expires, RefreshBefore: 30 * time.Second, RetryMin: time.Second, RetryMax: 30 * time.Second, OnEvent: func(e voicesip.RegistrationEvent) { writeServeEvent(e) }})

@@ -146,7 +146,7 @@ func NewSMSCmd(factory SMSClientFactory) *cobra.Command {
 			return failCmd(cmd, err)
 		}
 		out, _ := json.MarshalIndent(result, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(out))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(out))
 		return nil
 	}}
 	templatesCmd.Flags().StringVar(&templateLanguage, "language", "", "Template language")

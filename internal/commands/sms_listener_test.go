@@ -105,7 +105,7 @@ func TestSMSHandlerConcurrentDeliveries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	var got []string
 	var mu sync.Mutex
 	h := newSMSHandlerWithInbox(secret, true, func(line string) { mu.Lock(); got = append(got, line); mu.Unlock() }, nil, store)
@@ -138,7 +138,7 @@ func TestSMSHandlerCommitsBeforeSuccessAndExposesStorageFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	result := `{"caller_id":"+15550001","caller_did":"+15559999","text":"persist me"}`
 	form := url.Values{"event": {"SMS"}, "result": {result}}
 	accepted := false

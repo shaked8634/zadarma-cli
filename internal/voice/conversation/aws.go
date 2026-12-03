@@ -186,7 +186,7 @@ type PollySynthesizer struct {
 
 func (s PollySynthesizer) Synthesize(ctx context.Context, text string) ([]voice.Frame, error) {
 	if s.Client == nil || strings.TrimSpace(s.VoiceID) == "" {
-		return nil, errors.New("Polly client and voice are required")
+		return nil, errors.New("polly client and voice are required")
 	}
 	out, err := s.Client.SynthesizeSpeech(ctx, &polly.SynthesizeSpeechInput{Text: aws.String(text), VoiceId: types.VoiceId(s.VoiceID), OutputFormat: types.OutputFormatPcm, SampleRate: aws.String("16000")})
 	if err != nil {
@@ -198,10 +198,10 @@ func (s PollySynthesizer) Synthesize(ctx context.Context, text string) ([]voice.
 		return nil, err
 	}
 	if len(audio) > voice.SampleRate*2*10 {
-		return nil, errors.New("Polly output exceeds 10 second bound")
+		return nil, errors.New("polly output exceeds 10 second bound")
 	}
 	if len(audio)%2 != 0 {
-		return nil, errors.New("Polly returned malformed PCM")
+		return nil, errors.New("polly returned malformed PCM")
 	}
 	count := (len(audio) + voice.FrameSamples*2 - 1) / (voice.FrameSamples * 2)
 	frames := make([]voice.Frame, count)
