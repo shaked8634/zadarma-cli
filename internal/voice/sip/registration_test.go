@@ -95,7 +95,7 @@ func TestRegistrarDigestRefreshAndUnregister(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	expiry, err := client.Register(ctx, time.Second)
@@ -121,7 +121,7 @@ func TestRegistrarKeepRegisteredRefreshesMockRegistrar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	done := make(chan error, 1)
 	go func() {
@@ -149,7 +149,7 @@ func TestRegistrarRejectsWrongDigestPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if _, err := client.Register(ctx, time.Second); err == nil || !strings.Contains(err.Error(), "403") {

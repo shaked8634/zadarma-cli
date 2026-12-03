@@ -18,12 +18,12 @@ func TestLoopbackPeersExchangeBothToneDirections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer a.Close()
+			defer func() { _ = a.Close() }()
 			b, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, Codec: codec})
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer b.Close()
+			defer func() { _ = b.Close() }()
 			aOffer, err := BuildSDP(SDPConfig{BindAddress: a.LocalAddr(), AdvertisedIP: net.ParseIP("127.0.0.1"), MediaPort: a.LocalAddr().Port, Codecs: []Codec{codec}})
 			if err != nil {
 				t.Fatal(err)
@@ -80,13 +80,13 @@ func TestOutboundSequenceWrapTimestampAndPacing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
 	s, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, RemoteAddr: peer.LocalAddr().(*net.UDPAddr), Codec: PCMU, InitialSequence: 65534, InitialTimestamp: math.MaxUint32 - 100, SSRC: 1, DeterministicState: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	frame := tone(440, 0)
@@ -149,13 +149,13 @@ func TestNegotiatedCodecIsAppliedBeforeMediaAndFrozenAfterward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
 	s, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, RemoteAddr: peer.LocalAddr().(*net.UDPAddr), Codec: PCMU})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	if err := s.SetNegotiatedCodec(PCMA); err != nil {
 		t.Fatal(err)
 	}
@@ -189,12 +189,12 @@ func TestMalformedAndLatePacketsAreDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sender.Close()
+	defer func() { _ = sender.Close() }()
 	s, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, RemoteAddr: sender.LocalAddr().(*net.UDPAddr), Codec: PCMU})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	packet := func(seq uint16) []byte {
 		b, e := (&rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: PCMU.PayloadType, SequenceNumber: seq, Timestamp: uint32(seq) * RTPFrameSamples, SSRC: 5}, Payload: make([]byte, RTPFrameBytes)}).Marshal()
 		if e != nil {
@@ -231,7 +231,7 @@ func TestReceiveBackpressureDropsNewestWithoutGrowingLatency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sender.Close()
+	defer func() { _ = sender.Close() }()
 	s, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, RemoteAddr: sender.LocalAddr().(*net.UDPAddr), Codec: PCMU, ReceiveBuffer: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestCloseIsIdempotentAndUnblocksSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 	s, err := NewSession(Config{BindAddress: &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, RemoteAddr: peer.LocalAddr().(*net.UDPAddr), Codec: PCMU})
 	if err != nil {
 		t.Fatal(err)

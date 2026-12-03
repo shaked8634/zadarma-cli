@@ -24,7 +24,7 @@ func TestGetSMSTemplatesSignsExactQueryAndPreservesTemplateText(t *testing.T) {
 		if got := r.Header.Get("Authorization"); got != want {
 			t.Errorf("authorization mismatch: got %q want %q", got, want)
 		}
-		fmt.Fprint(w, `{"list":[{"cath_id":"cat-1","title":"General","templates":[{"id":"tpl-2","text":"Привет {$name} — 你好"}]}]}`)
+		_, _ = fmt.Fprint(w, `{"list":[{"cath_id":"cat-1","title":"General","templates":[{"id":"tpl-2","text":"Привет {$name} — 你好"}]}]}`)
 	}))
 	defer server.Close()
 	c := NewClient("key", "secret", false, false)
@@ -52,7 +52,7 @@ func TestSendSMSWithLanguagePartialDeniedAndLegacyCall(t *testing.T) {
 		if r.PostForm.Get("message") != "50% off — привет {$name}" {
 			t.Errorf("message was changed: %q", r.PostForm.Get("message"))
 		}
-		fmt.Fprint(w, `{"status":"success","messages":1,"cost":0.2,"currency":"EUR","sms_detalization":[{"number":"14155550001"}],"denied_numbers":[{"number":"14155550002","message":"blocked<br>reason"}]}`)
+		_, _ = fmt.Fprint(w, `{"status":"success","messages":1,"cost":0.2,"currency":"EUR","sms_detalization":[{"number":"14155550001"}],"denied_numbers":[{"number":"14155550002","message":"blocked<br>reason"}]}`)
 	}))
 	defer server.Close()
 	c := NewClient("key", "secret", false, false)
@@ -102,7 +102,7 @@ func TestSMSHTTPFailuresExposeBoundedReasonAndRateLimit(t *testing.T) {
 		{429, `{"message":"slow down"}`, ErrorRateLimit, "slow down"},
 	} {
 		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); fmt.Fprint(w, tc.body) }))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); _, _ = fmt.Fprint(w, tc.body) }))
 			defer server.Close()
 			c := NewClient("key", "secret", false, false)
 			c.baseURL = server.URL + "/v1"

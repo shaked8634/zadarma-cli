@@ -115,7 +115,7 @@ func (r *RegistrarClient) Unregister(ctx context.Context) error {
 }
 func (r *RegistrarClient) Close() error {
 	if r.client != nil {
-		r.client.Close()
+		_ = r.client.Close()
 	}
 	if r.ua != nil {
 		return r.ua.Close()

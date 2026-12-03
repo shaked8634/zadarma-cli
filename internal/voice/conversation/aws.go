@@ -82,7 +82,7 @@ func (t AWSTranscriber) Transcribe(ctx context.Context, frames []voice.Frame, em
 		return "", err
 	}
 	stream := out.GetStream()
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	readerDone := make(chan struct{})
 	var finals []string
 	go func() {
@@ -143,7 +143,7 @@ func (r BedrockResponder) Respond(ctx context.Context, text string) (Action, err
 
 func (r BedrockResponder) RespondWithHistory(ctx context.Context, history []Turn, text string) (Action, error) {
 	if r.Client == nil || strings.TrimSpace(r.ModelID) == "" {
-		return Action{}, errors.New("Bedrock client and model are required")
+		return Action{}, errors.New("bedrock client and model are required")
 	}
 	system := "You are a concise phone conversation assistant. Reply with speech only. Do not claim to change account settings, initiate calls, or take actions outside this conversation. If the caller says goodbye, reply with exactly GOODBYE."
 	messages := make([]brtypes.Message, 0, len(history)+1)
@@ -161,7 +161,7 @@ func (r BedrockResponder) RespondWithHistory(ctx context.Context, history []Turn
 	}
 	msg, ok := out.Output.(*brtypes.ConverseOutputMemberMessage)
 	if !ok {
-		return Action{}, errors.New("Bedrock returned no message")
+		return Action{}, errors.New("bedrock returned no message")
 	}
 	var speech strings.Builder
 	for _, block := range msg.Value.Content {
@@ -171,7 +171,7 @@ func (r BedrockResponder) RespondWithHistory(ctx context.Context, history []Turn
 	}
 	answer := strings.TrimSpace(speech.String())
 	if answer == "" {
-		return Action{}, errors.New("Bedrock returned empty speech")
+		return Action{}, errors.New("bedrock returned empty speech")
 	}
 	if strings.EqualFold(answer, "GOODBYE") {
 		return Action{Hangup: true}, nil
@@ -192,7 +192,7 @@ func (s PollySynthesizer) Synthesize(ctx context.Context, text string) ([]voice.
 	if err != nil {
 		return nil, err
 	}
-	defer out.AudioStream.Close()
+	defer func() { _ = out.AudioStream.Close() }()
 	audio, err := io.ReadAll(io.LimitReader(out.AudioStream, voice.SampleRate*2*10+1))
 	if err != nil {
 		return nil, err

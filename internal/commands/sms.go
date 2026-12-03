@@ -458,7 +458,7 @@ func runConfiguredSMSListener(ctx context.Context, port, target string, c SMSCli
 		if err != nil {
 			return client.WrapError(client.ErrorRuntime, err)
 		}
-		defer database.Close()
+		defer func() { _ = database.Close() }()
 		store = database
 	}
 	return runSMSListenerWithInbox(ctx, port, target, c, jsonOutput, echoTimeout, store)

@@ -91,7 +91,7 @@ func NewInbound(cfg InboundConfig) (*Inbound, error) {
 	server.OnAck(func(req *sip.Request, tx sip.ServerTransaction) {
 		if s.dialogs != nil {
 			if err := s.dialogs.ReadAck(req, tx); err != nil {
-				tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
+				_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusCallTransactionDoesNotExists, "Dialog not found", nil))
 			}
 		}
 	})
@@ -140,7 +140,7 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	case s.slots <- struct{}{}:
 	default:
 		emit(CallEvent{State: "busy", Outcome: "busy"})
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusBusyHere, "Busy Here", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusBusyHere, "Busy Here", nil))
 		return
 	}
 	s.callWG.Add(1)
@@ -148,7 +148,7 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	defer func() { <-s.slots }()
 	negotiated, err := media.NegotiateSDP(req.Body(), media.SupportedCodecs())
 	if err != nil {
-		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptableHere, "Not Acceptable Here", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptableHere, "Not Acceptable Here", nil))
 		return
 	}
 	mediaSession, err := media.NewSession(media.Config{BindAddress: &net.UDPAddr{IP: s.cfg.MediaBindIP}, Codec: negotiated.Codec})
@@ -156,7 +156,7 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusInternalServerError, "Media Error", nil))
 		return
 	}
-	defer mediaSession.Close()
+	defer func() { _ = mediaSession.Close() }()
 	if err = mediaSession.SetRemote(negotiated.RemoteAddr); err != nil {
 		tx.Respond(sip.NewResponseFromRequest(req, sip.StatusNotAcceptableHere, "Invalid Media Address", nil))
 		return
@@ -170,7 +170,7 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	s.callsMu.Lock()
 	s.calls[dialog.ID] = call
 	s.callsMu.Unlock()
-	defer func() { s.callsMu.Lock(); delete(s.calls, dialog.ID); s.callsMu.Unlock(); dialog.Close() }()
+	defer func() { s.callsMu.Lock(); delete(s.calls, dialog.ID); s.callsMu.Unlock(); _ = dialog.Close() }()
 	terminal := false
 	outcome := "failed"
 	defer func() {
@@ -184,7 +184,7 @@ func (s *Inbound) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	emit(CallEvent{State: "ringing"})
 	answer, err := media.BuildSDP(media.SDPConfig{BindAddress: mediaSession.LocalAddr(), AdvertisedIP: net.ParseIP(s.cfg.AdvertisedHost), MediaPort: mediaSession.LocalAddr().Port, Codecs: []media.Codec{negotiated.Codec}})
 	if err != nil {
-		dialog.Respond(sip.StatusInternalServerError, "SDP Error", nil)
+		_ = dialog.Respond(sip.StatusInternalServerError, "SDP Error", nil)
 		return
 	}
 	if s.cfg.AutoAnswer {

@@ -186,10 +186,6 @@ func configureSMSWebhook(c SMSClient, target string) error {
 
 // runSMSListener binds and serves before touching provider settings, and owns
 // the complete listener, configuration, echo, and cancellation lifecycle.
-func runSMSListener(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration) error {
-	return runSMSListenerWithInbox(ctx, port, target, c, jsonOutput, echoTimeout, nil)
-}
-
 func runSMSListenerWithInbox(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, store SMSInbox) error {
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {

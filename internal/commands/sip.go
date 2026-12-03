@@ -173,10 +173,10 @@ func newSIPForwardingCmd(factory ClientFactory) *cobra.Command {
 		}
 		if wantsJSON(cmd) {
 			b, _ := json.MarshalIndent(rows, "", "  ")
-			fmt.Fprintln(cmd.OutOrStdout(), string(b))
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(b))
 		} else {
 			for _, r := range rows {
-				fmt.Fprintf(cmd.OutOrStdout(), "SIP %v: %v, condition %v, %v %v\n", r["sip_id"], r["status"], r["condition"], r["destination"], r["destination_value"])
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "SIP %v: %v, condition %v, %v %v\n", r["sip_id"], r["status"], r["condition"], r["destination"], r["destination_value"])
 			}
 		}
 		return nil

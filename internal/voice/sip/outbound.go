@@ -72,10 +72,7 @@ func NormalizeDestination(raw string) (string, error) {
 			return "", fmt.Errorf("destination must be a phone number")
 		}
 	}
-	value := digits.String()
-	if strings.HasPrefix(value, "00") {
-		value = value[2:]
-	}
+	value := strings.TrimPrefix(digits.String(), "00")
 	if len(value) < 8 || len(value) > 15 || value[0] == '0' {
 		return "", fmt.Errorf("destination must contain 8 to 15 international digits")
 	}
@@ -167,7 +164,7 @@ func Dial(parent context.Context, cfg DialConfig) error {
 	if err != nil {
 		return err
 	}
-	defer mediaSession.Close()
+	defer func() { _ = mediaSession.Close() }()
 	offer, err := media.BuildSDP(media.SDPConfig{BindAddress: mediaSession.LocalAddr(), AdvertisedIP: cfg.AdvertiseIP, MediaPort: mediaSession.LocalAddr().Port, Codecs: media.SupportedCodecs()})
 	if err != nil {
 		return err
@@ -191,7 +188,7 @@ func Dial(parent context.Context, cfg DialConfig) error {
 		emit(DialEvent{Type: "terminal", Outcome: outcome, CleanupOK: true})
 		return nil
 	}
-	defer dlg.Close()
+	defer func() { _ = dlg.Close() }()
 	emit(DialEvent{Type: "state", State: "dialing"})
 	var ackedResponse *sip.Response
 	answerErr := dlg.WaitAnswer(callCtx, sipgo.AnswerOptions{Username: cfg.Identity, Password: cfg.Password, OnResponse: func(response *sip.Response) error {

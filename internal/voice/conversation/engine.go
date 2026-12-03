@@ -128,7 +128,6 @@ func (e *Engine) Run(parent context.Context, s voice.Session) error {
 					copyFrame := in.f
 					pending = &copyFrame
 					return errInterrupted
-				} else { // silence during TTS is discarded
 				}
 			case <-s.Hangup():
 				return voice.ErrClosed

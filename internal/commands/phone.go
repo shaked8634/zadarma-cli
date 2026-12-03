@@ -48,9 +48,9 @@ func newPhoneRouteCmd(factory ClientFactory) *cobra.Command {
 		}
 		if wantsJSON(cmd) {
 			b, _ := json.MarshalIndent(map[string]any{"number": info["number"], "sip_id": info["sip"], "sip_name": info["sip_name"], "status": info["status"]}, "", "  ")
-			fmt.Fprintln(cmd.OutOrStdout(), string(b))
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(b))
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "Number: %v\nSIP destination: %v (%v)\nStatus: %v\n", info["number"], info["sip"], info["sip_name"], info["status"])
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Number: %v\nSIP destination: %v (%v)\nStatus: %v\n", info["number"], info["sip"], info["sip_name"], info["status"])
 		}
 		return nil
 	}}
@@ -107,9 +107,9 @@ func newPhoneRouteCmd(factory ClientFactory) *cobra.Command {
 		result := map[string]any{"number": args[0], "sip_id": sipID, "previous_sip_id": previous, "restore_preview": restore}
 		if wantsJSON(cmd) {
 			b, _ := json.MarshalIndent(result, "", "  ")
-			fmt.Fprintln(cmd.OutOrStdout(), string(b))
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(b))
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "Route set for %s to SIP %s. Restore preview: %s\n", args[0], sipID, restoreCommand)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Route set for %s to SIP %s. Restore preview: %s\n", args[0], sipID, restoreCommand)
 		}
 		return nil
 	}}

@@ -34,7 +34,7 @@ func TestRestartRecoveryAndKeysetPaginationPreservesDuplicateMessages(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	page, err := store.List(ctx, 0, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestConcurrentAppendAndPrivateFileMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)
@@ -106,7 +106,7 @@ func TestRetentionPrunesOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.Close()
+	_ = store.Close()
 	store, err = Open(path, 1)
 	if err != nil {
 		t.Fatal(err)

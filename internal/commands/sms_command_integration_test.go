@@ -245,11 +245,11 @@ func startSMSCommand(t *testing.T, providerURL string, args ...string) *runningS
 	return run
 }
 
-func (r *runningSMSCommand) finish(t *testing.T) (error, string) {
+func (r *runningSMSCommand) finish(t *testing.T) (string, error) {
 	return r.complete(t, true)
 }
 
-func (r *runningSMSCommand) complete(t *testing.T, cancel bool) (error, string) {
+func (r *runningSMSCommand) complete(t *testing.T, cancel bool) (string, error) {
 	t.Helper()
 	if r.finished {
 		t.Fatal("command already finished")
@@ -266,7 +266,7 @@ func (r *runningSMSCommand) complete(t *testing.T, cancel bool) (error, string) 
 		t.Fatal(readErr)
 	}
 	r.finished = true
-	return err, string(b)
+	return string(b), err
 }
 
 func (r *runningSMSCommand) wait(t *testing.T) error {
@@ -319,7 +319,7 @@ func TestBothSMSWebhookCommandsServeChallengeDuringRegistration(t *testing.T) {
 				u, enabled, _, challenged, gets := provider.snapshot()
 				return u == callback && enabled && challenged && gets >= 2
 			})
-			err, stdout := cmd.finish(t)
+			stdout, err := cmd.finish(t)
 			if err == nil || !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancel result = %v, want context canceled", err)
 			}
@@ -350,7 +350,7 @@ func TestSMSWebhookSkipsHookUpdateWhenAlreadyEnabled(t *testing.T) {
 		_, _, requests, challenged, _ := provider.snapshot()
 		return challenged && len(requests) >= 3
 	})
-	_, stdout := cmd.finish(t)
+	stdout, _ := cmd.finish(t)
 	if stdout == "" {
 		t.Fatal("challenge test did not deliver an SMS")
 	}
@@ -376,7 +376,7 @@ func TestExistingURLWithDisabledSMSIsActionableAndUnchanged(t *testing.T) {
 			}
 			cmd := startSMSCommand(t, server.URL, args...)
 			waitFor(t, func() bool { _, _, requests, _, _ := provider.snapshot(); return len(requests) >= 1 })
-			err, stdout := cmd.complete(t, false)
+			stdout, err := cmd.complete(t, false)
 			if err == nil || !strings.Contains(err.Error(), "SMS hooks are disabled for this existing URL") {
 				t.Fatalf("error=%v", err)
 			}
@@ -397,7 +397,7 @@ func TestListenWithoutURLRejectsDisabledConfiguredDestination(t *testing.T) {
 	provider, server := newSMSProvider(t, "https://existing.synthetic/callback", false)
 	defer server.Close()
 	cmd := startSMSCommand(t, server.URL, "sms", "listen", "--port", port)
-	err, stdout := cmd.complete(t, false)
+	stdout, err := cmd.complete(t, false)
 	if err == nil || !strings.Contains(err.Error(), "SMS hooks are disabled for the configured URL") {
 		t.Fatalf("error=%v", err)
 	}
@@ -418,7 +418,7 @@ func TestSMSListenerRefusesSharedURLWithOtherEnabledConsumers(t *testing.T) {
 	provider.otherHooks["call_tracking"] = true
 	defer server.Close()
 	cmd := startSMSCommand(t, server.URL, "sms", "listen", "--webhook", callback, "--port", port)
-	err, stdout := cmd.complete(t, false)
+	stdout, err := cmd.complete(t, false)
 	if err == nil || !strings.Contains(err.Error(), "call_tracking") {
 		t.Fatalf("expected shared-hook refusal, got %v", err)
 	}
@@ -440,7 +440,7 @@ func TestWebhookManagementPreservesOtherHooksAndDeletesOnlySharedURL(t *testing.
 	defer server.Close()
 	cmd := startSMSCommand(t, server.URL, "sms", "webhook", "set-hook", "call_tracking", "disable")
 	waitFor(t, func() bool { _, _, rs, _, _ := provider.snapshot(); return len(rs) >= 3 })
-	err, _ := cmd.complete(t, false)
+	_, err := cmd.complete(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestWebhookManagementPreservesOtherHooksAndDeletesOnlySharedURL(t *testing.
 	}
 	cmd = startSMSCommand(t, server.URL, "sms", "webhook", "set-url", "https://new.synthetic/callback")
 	waitFor(t, func() bool { _, _, rs, _, _ := provider.snapshot(); return len(rs) >= 6 })
-	err, _ = cmd.complete(t, false)
+	_, err = cmd.complete(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func TestWebhookManagementPreservesOtherHooksAndDeletesOnlySharedURL(t *testing.
 	}
 	cmd = startSMSCommand(t, server.URL, "sms", "webhook", "clear")
 	waitFor(t, func() bool { _, _, rs, _, _ := provider.snapshot(); return len(rs) >= 9 })
-	err, _ = cmd.complete(t, false)
+	_, err = cmd.complete(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +488,7 @@ func TestListenAndSetWebhookPersistSMSForInboxAfterRestart(t *testing.T) {
 			}
 			listener := startSMSCommand(t, server.URL, args...)
 			waitFor(t, func() bool { _, _, _, challenged, _ := provider.snapshot(); return challenged })
-			listenerErr, _ := listener.finish(t)
+			_, listenerErr := listener.finish(t)
 			if !errors.Is(listenerErr, context.Canceled) {
 				t.Fatalf("listener stop result=%v", listenerErr)
 			}
@@ -534,7 +534,7 @@ func TestWebhookSetURLDryRunExplainsAllSharedHooksWithoutCalls(t *testing.T) {
 	provider, server := newSMSProvider(t, "https://old.synthetic/callback", true)
 	defer server.Close()
 	cmd := startSMSCommand(t, server.URL, "sms", "webhook", "set-url", "https://new.synthetic/callback", "--dry-run")
-	err, stdout := cmd.complete(t, false)
+	stdout, err := cmd.complete(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +576,7 @@ func TestWebhookPartialFailuresReportRegistrationAndReleasePort(t *testing.T) {
 				}
 				return u == callback && gets >= 2
 			})
-			err, stdout := cmd.complete(t, false)
+			stdout, err := cmd.complete(t, false)
 			if err == nil || !strings.Contains(err.Error(), "partial account change") && !strings.Contains(err.Error(), "webhook URL was registered") {
 				t.Fatalf("error=%v", err)
 			}
@@ -605,7 +605,7 @@ func TestBothSMSCommandsBindFailureMakesNoProviderCalls(t *testing.T) {
 				args = []string{"sms", "listen", "--webhook", "https://synthetic.invalid/callback", "--port", port}
 			}
 			cmd := startSMSCommand(t, server.URL, args...)
-			err, stdout := cmd.complete(t, false)
+			stdout, err := cmd.complete(t, false)
 			if err == nil || !strings.Contains(err.Error(), "cannot bind listener") {
 				t.Fatalf("error=%v", err)
 			}
@@ -645,7 +645,7 @@ func TestSMSListenerCancellationDuringRegistrationAndEchoWait(t *testing.T) {
 				}
 				return gets >= 2
 			})
-			err, stdout := cmd.finish(t)
+			stdout, err := cmd.finish(t)
 			if err == nil || !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancel result=%v", err)
 			}

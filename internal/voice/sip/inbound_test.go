@@ -64,13 +64,13 @@ func (c *independentCaller) invite(ctx context.Context, addr *net.UDPAddr) (*sip
 	}
 	offer, err := media.BuildSDP(media.SDPConfig{BindAddress: m.LocalAddr(), AdvertisedIP: net.ParseIP("127.0.0.1"), MediaPort: m.LocalAddr().Port, Codecs: media.SupportedCodecs()})
 	if err != nil {
-		m.Close()
+		_ = m.Close()
 		return nil, nil, err
 	}
 	target := sip.Uri{Scheme: "sip", User: "extension-1", Host: addr.IP.String(), Port: addr.Port}
 	dlg, err := c.dialogs.Invite(ctx, target, offer)
 	if err != nil {
-		m.Close()
+		_ = m.Close()
 		return nil, nil, err
 	}
 	return dlg, m, nil
@@ -102,12 +102,12 @@ func TestRegisteredInboundRepeatedTwoWayCalls(t *testing.T) {
 	if err := service.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	rc, err := NewRegistrarClient(RegistrarConfig{Address: registrar.conn.LocalAddr().(*net.UDPAddr), Username: "extension-1", Password: "synthetic-password", ContactHost: "127.0.0.1", ContactPort: service.LocalAddr().Port})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	regCtx, regCancel := context.WithTimeout(context.Background(), time.Second)
 	if _, err := rc.Register(regCtx, 5*time.Second); err != nil {
 		regCancel()
@@ -128,7 +128,7 @@ func TestRegisteredInboundRepeatedTwoWayCalls(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := peer.answer(ctx, dlg, callerMedia); err != nil {
-			callerMedia.Close()
+			_ = callerMedia.Close()
 			cancel()
 			t.Fatalf("answer call %d: %v", attempt+1, err)
 		}
@@ -195,7 +195,7 @@ func TestInboundConversationSyntheticPeerAudio(t *testing.T) {
 	if err = service.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	peer := newIndependentCaller(t)
 	defer peer.close()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -204,7 +204,7 @@ func TestInboundConversationSyntheticPeerAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Close()
+	defer func() { _ = m.Close() }()
 	if err = peer.answer(ctx, dlg, m); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestInboundCancellationMissedBusyAndRemoteHangup(t *testing.T) {
 		if err := service.Start(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		defer service.Close()
+		defer func() { _ = service.Close() }()
 		peer := newIndependentCaller(t)
 		defer peer.close()
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

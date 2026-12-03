@@ -102,7 +102,7 @@ func Open(path string, retentionDays int) (*Store, error) {
 		return nil, fmt.Errorf("create inbox database: %w", err)
 	}
 	if err := f.Chmod(0600); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, fmt.Errorf("set inbox database permissions: %w", err)
 	}
 	if err := f.Close(); err != nil {
@@ -178,12 +178,12 @@ func OpenReadOnly(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	if err := db.Ping(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("open inbox database read-only: %w", err)
 	}
 	var table string
 	if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='sms_messages'`).Scan(&table); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("inbox schema is unavailable: %w", err)
 	}
 	return &Store{db: db}, nil
@@ -206,7 +206,7 @@ func (s *Store) Append(ctx context.Context, message Message) (Message, error) {
 	if err != nil {
 		return Message{}, fmt.Errorf("begin inbox write: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if s.retentionDays > 0 {
 		cutoff := message.ReceivedAt.Add(-time.Duration(s.retentionDays) * 24 * time.Hour).UnixNano()
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sms_messages WHERE received_at < ?`, cutoff); err != nil {
@@ -239,7 +239,7 @@ func (s *Store) List(ctx context.Context, afterID int64, limit int) (Page, error
 	if err != nil {
 		return Page{}, fmt.Errorf("list inbox messages: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	page := Page{Messages: make([]Message, 0, limit)}
 	for rows.Next() {
 		var m Message
