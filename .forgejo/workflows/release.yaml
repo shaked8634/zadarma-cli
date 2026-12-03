@@ -33,8 +33,9 @@ jobs:
           fi
           VERSION="${RELEASE_TAG#v}"
           GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X main.Version=$VERSION" -v -o dist/bin/zadarma-linux-amd64 ./cmd/zadarma
-          tar -czf dist/release/zadarma-linux-amd64.tar.gz -C dist/bin zadarma-linux-amd64
-          (cd dist/release && sha256sum zadarma-linux-amd64.tar.gz > SHA256SUMS)
+          tar -czf dist/bin/zadarma-linux-amd64.tar.gz -C dist/bin zadarma-linux-amd64
+          (cd dist/bin && sha256sum zadarma-linux-amd64.tar.gz) > dist/release/SHA256SUMS
+          split -b 512K -d -a 2 dist/bin/zadarma-linux-amd64.tar.gz dist/release/zadarma-linux-amd64.tar.gz.part-
           ls -la dist/release/
 
       - name: Upload release
