@@ -17,8 +17,14 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: '1.26.11'
           cache: true
+
+      - name: Install pinned golangci-lint
+        run: make lint-install
+
+      - name: Verify release source
+        run: make ci
 
       - name: Build binary
         env:

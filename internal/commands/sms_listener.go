@@ -180,10 +180,6 @@ func webhookOtherEnabled(info map[string]interface{}) []string {
 	return enabled
 }
 
-func configureSMSWebhook(c SMSClient, target string) error {
-	return configureSharedWebhook(c, target, false)
-}
-
 func configureSharedWebhook(c SMSClient, target string, acceptOther bool) error {
 	previous, err := c.GetWebhooks()
 	if err != nil {
@@ -216,12 +212,8 @@ func configureSharedWebhook(c SMSClient, target string, acceptOther bool) error 
 	return nil
 }
 
-// runSMSListener binds and serves before touching provider settings, and owns
-// the complete listener, configuration, echo, and cancellation lifecycle.
-func runSMSListenerWithInbox(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, store SMSInbox) error {
-	return runWebhookListener(ctx, port, target, c, jsonOutput, echoTimeout, store, false)
-}
-
+// runWebhookListener binds and serves before touching provider settings and
+// owns the complete listener, configuration, echo, and cancellation lifecycle.
 func runWebhookListener(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, store SMSInbox, acceptOther bool) error {
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {

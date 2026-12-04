@@ -1,22 +1,16 @@
+files: >-
+  (?x)(^Makefile$|\.go$|^go\.(mod|sum)$|^\.golangci\.|^\.forgejo/workflows/
+  |^\.pre-commit-config\.yaml$)
 repos:
   - repo: local
     hooks:
-      - id: format
-        name: gofmt
-        entry: gofmt -w
+      - id: go-fix
+        name: Format Go and apply supported lint fixes
+        entry: make fmt lint-fix
         language: system
-        types: [go]
-
-      - id: lint
-        name: golangci-lint
-        entry: golangci-lint run --timeout 5m
-        language: system
-        types: [go]
         pass_filenames: false
-
-      - id: test
-        name: go test
-        entry: go test ./...
+      - id: go-ci
+        name: Run the same Go checks as CI
+        entry: make ci
         language: system
-        types: [go]
         pass_filenames: false
