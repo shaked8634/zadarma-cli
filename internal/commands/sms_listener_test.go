@@ -168,3 +168,31 @@ func TestSMSHandlerCommitsBeforeSuccessAndExposesStorageFailure(t *testing.T) {
 		t.Fatalf("storage failure status=%d body=%q", rw.Code, rw.Body.String())
 	}
 }
+
+func TestEventHandlerAcceptOtherHooks(t *testing.T) {
+	result := `{"caller_id":"+100","duration":3}`
+	post := func(h http.Handler, event, sig string) int {
+		form := url.Values{"event": {event}, "result": {result}}
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Signature", sig)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	var got []string
+	on := newEventHandler("secret", true, func(l string) { got = append(got, l) }, nil, nil, true)
+	if code := post(on, "SPEECH_RECOGNITION", smsSignature("secret", result)); code != http.StatusOK {
+		t.Fatalf("accepted event: got %d", code)
+	}
+	if len(got) != 1 || got[0] != `{"event":"SPEECH_RECOGNITION","result":{"caller_id":"+100","duration":3}}` {
+		t.Fatalf("emitted %v", got)
+	}
+	if code := post(on, "SPEECH_RECOGNITION", smsSignature("wrong", result)); code != http.StatusUnauthorized {
+		t.Fatalf("unsigned event: got %d", code)
+	}
+	off := newEventHandler("secret", true, nil, nil, nil, false)
+	if code := post(off, "SPEECH_RECOGNITION", smsSignature("secret", result)); code != http.StatusNotImplemented {
+		t.Fatalf("default must reject non-SMS: got %d", code)
+	}
+}

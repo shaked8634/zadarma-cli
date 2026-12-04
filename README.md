@@ -307,6 +307,12 @@ with `--output json`. Stop the command and tunnel when finished. Use synthetic
 callbacks for local verification; configuring a provider webhook is a live
 account mutation.
 
+With `--accept-other-hooks`, `sms listen` is the single consumer of the shared
+webhook: it no longer refuses while call_tracking, number_lookup, or
+speech_recognition hooks are enabled, and prints each signed non-SMS callback
+as `{"event":...,"result":...}` (raw provider JSON, untrusted). SMS handling and
+the inbox are unchanged; unsigned callbacks are still rejected.
+
 ### Durable SMS inbox and shared webhook operations
 
 Listening remains stdout-only unless you pass `--inbox-db` or set

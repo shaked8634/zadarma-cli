@@ -190,7 +190,12 @@ The account webhook URL is shared by SMS, number lookup, call tracking, and
 speech-recognition events. The foreground listener refuses to take over while
 non-SMS hooks are enabled and returns HTTP 501 for an unsupported callback.
 Keep those event consumers on their existing endpoint or disable only the
-unconsumed hooks. `sms webhook set-url` redirects all enabled hook types;
+unconsumed hooks.
+With `--accept-other-hooks`, `sms listen` is the single consumer of the shared
+webhook: it no longer refuses while call_tracking, number_lookup, or
+speech_recognition hooks are enabled, and prints each signed non-SMS callback
+as `{"event":...,"result":...}` (raw provider JSON, untrusted). SMS handling and
+the inbox are unchanged; unsigned callbacks are still rejected. `sms webhook set-url` redirects all enabled hook types;
 inspect first, then record the prior URL and flags. Restore the URL with
 `set-url` and restore changed flags individually with `set-hook`. `clear`
 deletes the URL but leaves hook flags enabled. The older `get-webhook`,

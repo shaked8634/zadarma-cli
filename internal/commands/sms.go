@@ -273,6 +273,11 @@ Examples:
 				}
 			}
 			if dryRun(cmd) {
+				if on, _ := cmd.Flags().GetBool("accept-other-hooks"); on {
+					preview := listenerPreview(webhookFlag, inboxDB, retentionDays)
+					preview["accept_other_hooks"] = "signed call_tracking, number_lookup and speech_recognition events are accepted and printed as {event,result}; enabled non-SMS hooks do not block setup"
+					return printPreview(cmd, preview)
+				}
 				if webhookFlag != "" {
 					if err := validateString("webhook", webhookFlag); err != nil {
 						return failCmd(cmd, err)
@@ -285,8 +290,9 @@ Examples:
 				return printPreview(cmd, listenerPreview("", inboxDB, retentionDays))
 			}
 
+			acceptOther, _ := cmd.Flags().GetBool("accept-other-hooks")
 			c := factory(cmd.Context())
-			return failCmd(cmd, runConfiguredSMSListener(cmd.Context(), port, webhookFlag, c, jsonOutput, smsEchoTimeout, inboxDB, retentionDays))
+			return failCmd(cmd, runConfiguredListener(cmd.Context(), port, webhookFlag, c, jsonOutput, smsEchoTimeout, inboxDB, retentionDays, acceptOther))
 		},
 	}
 
@@ -294,6 +300,7 @@ Examples:
 	listenCmd.Flags().StringP("webhook", "w", "", "Webhook URL to register before listening")
 	listenCmd.Flags().String("inbox-db", defaultInboxDB, "Optional private SQLite inbox database (or ZADARMA_SMS_INBOX_DB)")
 	listenCmd.Flags().Int("retention-days", 90, "Delete inbox messages older than this many days (0 keeps them indefinitely)")
+	listenCmd.Flags().Bool("accept-other-hooks", false, "Also accept signed call_tracking, number_lookup and speech_recognition events and print them as {event,result} lines instead of refusing while those hooks are enabled")
 	// Silence usage for listen command
 	listenCmd.SilenceUsage = true
 
@@ -451,6 +458,10 @@ func listenerPreview(target, dbPath string, retentionDays int) map[string]any {
 }
 
 func runConfiguredSMSListener(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, dbPath string, retentionDays int) error {
+	return runConfiguredListener(ctx, port, target, c, jsonOutput, echoTimeout, dbPath, retentionDays, false)
+}
+
+func runConfiguredListener(ctx context.Context, port, target string, c SMSClient, jsonOutput bool, echoTimeout time.Duration, dbPath string, retentionDays int, acceptOther bool) error {
 	var store SMSInbox
 	if dbPath != "" {
 		var err error
@@ -461,5 +472,5 @@ func runConfiguredSMSListener(ctx context.Context, port, target string, c SMSCli
 		defer func() { _ = database.Close() }()
 		store = database
 	}
-	return runSMSListenerWithInbox(ctx, port, target, c, jsonOutput, echoTimeout, store)
+	return runWebhookListener(ctx, port, target, c, jsonOutput, echoTimeout, store, acceptOther)
 }
