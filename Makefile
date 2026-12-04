@@ -4,7 +4,7 @@ GO ?= go
 # Keep the compiler/export format compatible with the pinned analyzers.
 export GOTOOLCHAIN := go1.26.11
 GOLANGCI_LINT ?= $(HOME)/.local/bin/golangci-lint-v2.10.1
-GOSEC := $(GO) run -ldflags='-s -w' github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+GOSEC ?= $(HOME)/.local/bin/gosec-v2.30.0
 GOVULNCHECK := $(GO) run -ldflags='-s -w' golang.org/x/vuln/cmd/govulncheck@v1.8.0
 
 fmt:
@@ -22,13 +22,13 @@ lint-fix:
 test:
 	$(GO) test ./...
 
-gosec:
-	$(GOSEC) -quiet ./...
+gosec: gosec-install
+	"$(GOSEC)" -quiet ./...
 
 # Report existing findings in CI until they are triaged; make gosec is strict.
 .PHONY: gosec-report
-gosec-report:
-	$(GOSEC) -no-fail -quiet ./...
+gosec-report: gosec-install
+	"$(GOSEC)" -no-fail -quiet ./...
 
 govulncheck:
 	$(GOVULNCHECK) ./...
@@ -38,9 +38,12 @@ build:
 
 ci: fmt-check lint test gosec-report govulncheck build
 
-.PHONY: lint-install
+.PHONY: lint-install gosec-install
 lint-install:
-	sh scripts/install-ci-linter.sh "$(GOLANGCI_LINT)"
+	sh scripts/install-ci-linter.sh golangci-lint "$(GOLANGCI_LINT)"
+
+gosec-install:
+	sh scripts/install-ci-linter.sh gosec "$(GOSEC)"
 
 hooks-install: lint-install
 	pre-commit install --install-hooks

@@ -1,28 +1,47 @@
 #!/bin/sh
 set -eu
-output=$1
-version=2.10.1
+tool=$1
+output=$2
 case "$(uname -s):$(uname -m)" in
-  Linux:x86_64) platform=linux-amd64 ;;
-  Linux:aarch64) platform=linux-arm64 ;;
-  *) echo 'Unsupported platform; install golangci-lint v2.10.1 and set GOLANGCI_LINT.' >&2; exit 1 ;;
+  Linux:x86_64) arch=amd64 ;;
+  Linux:aarch64) arch=arm64 ;;
+  *) echo 'Unsupported platform; install the pinned tool manually.' >&2; exit 1 ;;
 esac
-if [ -x "$output" ] && "$output" version | grep -Eq 'version 2\.10\.1( |$)'; then
-  exit 0
+case "$tool" in
+  golangci-lint)
+    version=2.10.1
+    repo=golangci/golangci-lint
+    bundle=golangci-lint-$version-linux-$arch
+    checksums=golangci-lint-$version-checksums.txt
+    member=$bundle/golangci-lint
+    ;;
+  gosec)
+    version=2.30.0
+    repo=securego/gosec
+    bundle=gosec_${version}_linux_${arch}
+    checksums=gosec_${version}_checksums.txt
+    member=gosec
+    ;;
+  *) exit 2 ;;
+esac
+if [ -x "$output" ]; then
+  case "$tool" in
+    golangci-lint) installed=$($output version) ;;
+    gosec) installed=$($output -version) ;;
+  esac
+  if printf '%s\n' "$installed" | grep -Fq "$version"; then exit 0; fi
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-bundle=golangci-lint-$version-$platform
 archive=$bundle.tar.gz
-checksums=golangci-lint-$version-checksums.txt
-base=https://github.com/golangci/golangci-lint/releases/download/v$version
+base=https://github.com/$repo/releases/download/v$version
 (
   cd "$work"
-  curl -fsSLO "$base/$archive"
-  curl -fsSLO "$base/$checksums"
-  grep -F " $archive" "$checksums" > selected.sha256
+  curl -fsSLO --max-time 120 "$base/$archive"
+  curl -fsSLO --max-time 120 "$base/$checksums"
+  awk -v archive="$archive" '$2 == archive { print }' "$checksums" > selected.sha256
   sha256sum -c selected.sha256
-  tar -xzf "$archive" "$bundle/golangci-lint"
+  tar -xzf "$archive" "$member"
 )
 mkdir -p "$(dirname "$output")"
-install -m 755 "$work/$bundle/golangci-lint" "$output"
+install -m 755 "$work/$member" "$output"
