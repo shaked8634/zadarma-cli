@@ -8,12 +8,9 @@ on:
     branches:
       - '**'
 
-permissions:
-  contents: read
-  
 jobs:
   test:
-    runs-on: act-latest
+    runs-on: ubuntu-24-go
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -28,7 +25,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.10.1
-          
+
       - name: Run tests
         run: go test ./... -v
 
@@ -39,7 +36,10 @@ jobs:
           go build -v -o /tmp/zadarma-cli ./cmd/zadarma
 
       - name: Renovate
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == format('refs/heads/{0}',
+          github.event.repository.default_branch)
         uses: https://github.com/renovatebot/github-action@v46.1.1
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
