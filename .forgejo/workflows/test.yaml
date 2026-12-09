@@ -13,7 +13,7 @@ permissions:
   
 jobs:
   test:
-    runs-on: act-latest
+    runs-on: ubuntu-24
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
