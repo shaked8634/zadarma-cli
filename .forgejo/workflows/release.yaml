@@ -7,7 +7,7 @@ on:
 
 jobs:
   release:
-    runs-on: act-latest
+    runs-on: ubuntu-24
     permissions:
       contents: write
     steps:
