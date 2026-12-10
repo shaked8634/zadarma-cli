@@ -27,7 +27,10 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.10.1
+          version: v2.14.0
+          # Build the linter with the job's Go toolchain, so it can load modules
+          # whose go directive is newer than the Go release it was built with.
+          install-mode: goinstall
           
       - name: Run tests
         run: go test ./... -v
